@@ -19,6 +19,7 @@ class KitchenScreen extends StatefulWidget {
 class _KitchenScreenState extends State<KitchenScreen> {
   final DatabaseHelper _dbHelper = DatabaseHelper.instance;
   List<Map<String, dynamic>> _kots = [];
+  final Set<int> _updatingKotIds = {};
   bool _isLoading = true;
   Timer? _refreshTimer;
   StreamSubscription? _syncSubscription;
@@ -261,6 +262,8 @@ class _KitchenScreenState extends State<KitchenScreen> {
     String? delayReason,
     String? chefName,
   }) async {
+    if (!_updatingKotIds.add(kotId)) return;
+    if (mounted) setState(() {});
     try {
       if (await ApiMode.useBackendApi()) {
         final api = const BackendApiClient();
@@ -270,41 +273,10 @@ class _KitchenScreenState extends State<KitchenScreen> {
             {'reason': delayReason ?? ''},
           );
         } else {
-          final ticket = _kots.cast<Map<String, dynamic>?>().firstWhere(
-                (value) => value?['id'] == kotId,
-                orElse: () => null,
-              );
-          final items = (ticket?['items'] as List? ?? const [])
-              .whereType<Map>()
-              .map((item) => Map<String, dynamic>.from(item))
-              .where((item) => item['item_id'] != null)
-              .toList();
-          if (items.isEmpty) {
-            throw StateError('This kitchen ticket has no updatable items');
-          }
-          final status = newStatus.toUpperCase();
-          for (final item in items) {
-            var currentStatus = item['item_status']?.toString().toUpperCase();
-            final itemId = (item['item_id'] as num).toInt();
-            if (currentStatus == status) continue;
-
-            Future<void> transitionTo(String nextStatus) async {
-              await api.putJson(
-                '/api/v1/kitchen-tickets/$kotId/items/$itemId/status',
-                {'status': nextStatus},
-              );
-              currentStatus = nextStatus;
-            }
-
-            // A ticket can contain a mixture of PENDING and COOKING lines.
-            // The backend requires each line to pass through COOKING before
-            // it can become READY, even when the ticket-level action is bulk.
-            if (status == 'READY' && currentStatus == 'PENDING') {
-              await transitionTo('COOKING');
-            }
-            if (status == 'SERVED' && currentStatus != 'READY') continue;
-            await transitionTo(status);
-          }
+          await api.putJson(
+            '/api/v1/kitchen-tickets/$kotId/status',
+            {'status': newStatus.toUpperCase()},
+          );
         }
         await _loadKOTs(silent: true);
         return;
@@ -404,6 +376,9 @@ class _KitchenScreenState extends State<KitchenScreen> {
           SnackBar(content: Text('Could not update kitchen ticket: $e')),
         );
       }
+    } finally {
+      _updatingKotIds.remove(kotId);
+      if (mounted) setState(() {});
     }
   }
 
@@ -1467,7 +1442,7 @@ class _KitchenScreenState extends State<KitchenScreen> {
 
                 Expanded(
                   child: ElevatedButton(
-                    onPressed: () {
+                    onPressed: _updatingKotIds.contains(kotId) ? null : () {
                       if (status == 'Pending') {
                         _updateKOTStatus(kotId, orderId, 'Cooking');
                       } else if (status == 'Cooking' || status == 'Delayed') {
@@ -1486,7 +1461,9 @@ class _KitchenScreenState extends State<KitchenScreen> {
                       ),
                     ),
                     child: Text(
-                      status == 'Pending'
+                      _updatingKotIds.contains(kotId)
+                          ? 'Updating…'
+                          : status == 'Pending'
                           ? 'Start Preparing'
                           : status == 'Cooking' || status == 'Delayed'
                           ? 'Mark Ready'

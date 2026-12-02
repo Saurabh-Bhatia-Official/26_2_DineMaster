@@ -291,11 +291,16 @@ class _WaiterOrderScreenState extends State<WaiterOrderScreen>
       List<Map<String, dynamic>> allUsers = [];
 
       if (kIsWeb || db is NetworkDatabase) {
-        final users = await UserRepository().getUsers();
-        allUsers = users.map((user) => user.toMap()).where((user) {
-          final active = user['is_active'] ?? user['active'];
-          return active == true || active == 1;
-        }).toList();
+        final userRepository = UserRepository();
+        final waiters = await userRepository.getAssignedStaffOptions(
+          restaurantId,
+          'WAITER',
+        );
+        final chefs = await userRepository.getAssignedStaffOptions(
+          restaurantId,
+          'CHEF',
+        );
+        allUsers = [...waiters, ...chefs];
       } else {
         final usersResult = await db.query(
           'users',
@@ -482,20 +487,16 @@ class _WaiterOrderScreenState extends State<WaiterOrderScreen>
     final products = await _productRepository.getProducts();
     List<Map<String, dynamic>> allUsers = [];
     try {
-      final currentUserResponse = await api.getJson('/api/v1/auth/me');
-      if (currentUserResponse is Map) {
-        final currentUser = Map<String, dynamic>.from(currentUserResponse);
-        if (RoleNames.canonical(currentUser['role']?.toString() ?? '') ==
-            'WAITER') {
-          allUsers = [currentUser];
-        } else {
-          final users = await UserRepository().getUsers();
-          allUsers = users.map((user) => user.toMap()).where((user) {
-            final active = user['is_active'] ?? user['active'];
-            return active == true || active == 1;
-          }).toList();
-        }
-      }
+      final userRepository = UserRepository();
+      final waiters = await userRepository.getAssignedStaffOptions(
+        restaurantId,
+        'WAITER',
+      );
+      final chefs = await userRepository.getAssignedStaffOptions(
+        restaurantId,
+        'CHEF',
+      );
+      allUsers = [...waiters, ...chefs];
     } catch (error) {
       debugPrint('Could not load waiter assignment options: $error');
     }

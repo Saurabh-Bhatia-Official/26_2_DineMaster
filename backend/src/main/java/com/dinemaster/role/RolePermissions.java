@@ -49,6 +49,7 @@ public final class RolePermissions {
                     "bill:reprint", "payment:record", "shift:open", "shift:close", "offer:view", "customer:view",
                     "customer:manage", "dashboard:view", "report:sales", "notification:view", "sync:view_status"));
             case "WAITER" -> permissions.addAll(Set.of(
+                    "branch:view",
                     "table:view", "table:update_status", "reservation:view", "reservation:create", "reservation:update", "menu:view",
                     "order:create", "order:view", "order:update", "order:cancel", "order:park", "order:reopen", "table:assign_waiter",
                     "kot:view", "kot:update_status", "kot:reprint", "customer:view", "notification:view"));

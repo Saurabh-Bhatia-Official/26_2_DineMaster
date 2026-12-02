@@ -87,6 +87,16 @@ public class KotController {
                 "readyAt", changed.getReadyAt() == null ? "" : changed.getReadyAt()));
     }
 
+    @PutMapping("/{kotId}/status")
+    @PreAuthorize("hasAuthority('kot:update_status')")
+    public ResponseEntity<Void> updateTicketStatus(@PathVariable Long kotId,
+            @Valid @RequestBody KitchenItemStatusRequest request, Authentication authentication) {
+        Kot kot = kotRepository.findById(kotId).orElseThrow(() -> new org.springframework.web.server.ResponseStatusException(HttpStatus.NOT_FOUND, "Kitchen ticket not found"));
+        branchScope.requireBranch(authentication, kot.getBranchId());
+        kitchen.changeKotStatus(kotId, request.status(), branchScope.requireUser(authentication));
+        return ResponseEntity.noContent().build();
+    }
+
     @PostMapping("/{kotId}/priority")
     @PreAuthorize("hasAuthority('kot:update_status')")
     public ResponseEntity<Void> setPriority(@PathVariable Long kotId, @Valid @RequestBody KitchenPriorityRequest request,

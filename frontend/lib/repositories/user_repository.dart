@@ -87,6 +87,45 @@ class UserRepository {
     return List.generate(maps.length, (i) => UserModel.fromMap(maps[i]));
   }
 
+  Future<List<Map<String, dynamic>>> getAssignedStaffOptions(
+    int branchId,
+    String role,
+  ) async {
+    final normalizedRole = role.trim().toUpperCase();
+    if (normalizedRole != 'WAITER' && normalizedRole != 'CHEF') {
+      throw ArgumentError.value(role, 'role', 'Must be WAITER or CHEF');
+    }
+
+    if (await _useBackendApi()) {
+      final response = await _apiClient.getJson(
+        '/api/v1/branches/$branchId/staff?role=$normalizedRole',
+      );
+      if (response is! List) {
+        throw const FormatException('Expected assigned staff list from backend');
+      }
+      return response
+          .whereType<Map>()
+          .map((item) => Map<String, dynamic>.from(item))
+          .toList();
+    }
+
+    final users = await getUsers();
+    return users
+        .where((user) =>
+            user.isActive &&
+            user.role.trim().toUpperCase() == normalizedRole &&
+            user.branchIds.contains(branchId))
+        .map((user) => <String, dynamic>{
+              'id': user.id,
+              'name': user.name,
+              'username': user.username,
+              'role': user.role,
+              'active': true,
+              'branchId': branchId,
+            })
+        .toList();
+  }
+
   Future<int> addUser(UserModel user) async {
     if (await _useBackendApi()) {
       final response = await _apiClient.postJson(

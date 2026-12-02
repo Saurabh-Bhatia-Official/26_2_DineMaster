@@ -34,6 +34,21 @@ public interface UserRepository extends JpaRepository<User, Long> {
     @Query(value = """
             select u.* from users u
             where u.tenant_id = :tenantId
+              and upper(u.role) = upper(:role)
+              and u.is_active = true
+              and exists (
+                    select 1 from user_branches ub
+                    where ub.user_id = u.id
+                      and ub.branch_id = :branchId
+                      and ub.assignment_verified = true)
+            order by lower(u.name), u.id
+            """, nativeQuery = true)
+    List<User> findActiveStaffAssignedToBranch(@Param("tenantId") Long tenantId,
+            @Param("branchId") Long branchId, @Param("role") String role);
+
+    @Query(value = """
+            select u.* from users u
+            where u.tenant_id = :tenantId
               and (:role is null or upper(u.role) = upper(:role))
               and (:active is null or u.is_active = :active)
               and (:branchId is null or exists (

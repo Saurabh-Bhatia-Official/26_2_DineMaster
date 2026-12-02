@@ -47,7 +47,7 @@ public class RestaurantController {
     }
 
     @GetMapping
-    @PreAuthorize("hasAuthority('branch:view')")
+    @PreAuthorize("isAuthenticated()")
     public ResponseEntity<List<Restaurant>> list(Authentication authentication) {
         User user = branchScope.requireUser(authentication);
         if (user.getTenantId() == null) return ResponseEntity.ok(List.of());
@@ -59,7 +59,7 @@ public class RestaurantController {
     }
 
     @GetMapping("/{id}")
-    @PreAuthorize("hasAuthority('branch:view')")
+    @PreAuthorize("isAuthenticated()")
     public ResponseEntity<?> get(@PathVariable Long id, Authentication authentication) {
         User user = branchScope.requireUser(authentication);
         Restaurant branch = findAccessible(id, user);
@@ -121,7 +121,7 @@ public class RestaurantController {
     }
 
     @GetMapping("/{id}/hours")
-    @PreAuthorize("hasAuthority('branch:view')")
+    @PreAuthorize("isAuthenticated()")
     public ResponseEntity<?> getHours(@PathVariable Long id, Authentication authentication) {
         User user = branchScope.requireUser(authentication);
         if (findAccessible(id, user) == null) return ResponseEntity.notFound().build();

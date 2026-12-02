@@ -108,27 +108,11 @@ class _TablesScreenState extends State<TablesScreen> {
 
   Future<void> _loadWaiters() async {
     try {
-      final users = await _userRepository.getUsers();
-      final waiters =
-          users
-              .where(
-                (user) =>
-                    user.role.trim().toLowerCase() == 'waiter' && user.isActive,
-              )
-              .map(
-                (user) => <String, dynamic>{
-                  'id': user.id,
-                  'name': user.name,
-                  'role': user.role,
-                  'is_active': user.isActive ? 1 : 0,
-                },
-              )
-              .toList()
-            ..sort(
-              (a, b) => (a['name'] as String).toLowerCase().compareTo(
-                (b['name'] as String).toLowerCase(),
-              ),
-            );
+      final branchId = DatabaseHelper.currentRestaurantId ?? 1;
+      final waiters = await _userRepository.getAssignedStaffOptions(
+        branchId,
+        'WAITER',
+      );
 
       if (!mounted) return;
       setState(() => _waiters = waiters);

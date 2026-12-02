@@ -49,10 +49,15 @@ public class KitchenService {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ticket item not found"));
         String from = item.getStatus().toUpperCase(Locale.ROOT);
         String to = requestedStatus == null ? "" : requestedStatus.trim().toUpperCase(Locale.ROOT);
+        // A repeated request after a slow response is already satisfied.
+        if (from.equals(to)) return item;
         boolean chef = com.dinemaster.role.Roles.matches(actor.getRole(), "CHEF");
         boolean waiter = com.dinemaster.role.Roles.matches(actor.getRole(), "WAITER");
         boolean manager = isManager(actor);
-        boolean allowed = (from.equals("PENDING") && to.equals("COOKING") && (chef || manager))
+        // Order creation stores newly placed lines as NEW; older flows use PENDING.
+        // Both represent an unstarted kitchen item.
+        boolean notStarted = from.equals("NEW") || from.equals("PENDING");
+        boolean allowed = (notStarted && to.equals("COOKING") && (chef || manager))
                 || (from.equals("COOKING") && to.equals("READY") && (chef || manager))
                 || (from.equals("READY") && to.equals("SERVED") && (waiter || manager))
                 || (manager && (to.equals("PENDING") || to.equals("COOKING")) && !to.equals(from));
@@ -76,6 +81,35 @@ public class KitchenService {
         audit.event(kot.getOrder().getId(), "kot.item_status_changed", payload);
         if (to.equals("SERVED")) tableWorkflow.markServedIfOrderComplete(kot.getOrder().getId(), actor.getId());
         return item;
+    }
+
+    @Transactional
+    public void changeKotStatus(Long kotId, String requestedStatus, User actor) {
+        requireKot(kotId);
+        String target = requestedStatus == null ? "" : requestedStatus.trim().toUpperCase(Locale.ROOT);
+        var ticketItems = items.findByKot_Id(kotId);
+        if (ticketItems.isEmpty())
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Kitchen ticket has no updatable items");
+
+        // Keep a KOT action in one transaction so a failure cannot leave only
+        // some of its lines updated. NEW and PENDING both mean not started.
+        for (OrderItem line : ticketItems) {
+            String current = line.getStatus().toUpperCase(Locale.ROOT);
+            if (current.equals("CANCELLED") || current.equals(target)) continue;
+            if (target.equals("COOKING")) {
+                changeItemStatus(kotId, line.getId(), target, null, actor);
+            } else if (target.equals("READY")) {
+                if (current.equals("NEW") || current.equals("PENDING"))
+                    changeItemStatus(kotId, line.getId(), "COOKING", null, actor);
+                if (!current.equals("READY"))
+                    changeItemStatus(kotId, line.getId(), target, null, actor);
+            } else if (target.equals("SERVED")) {
+                if (current.equals("READY"))
+                    changeItemStatus(kotId, line.getId(), target, null, actor);
+            } else {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unsupported kitchen ticket status");
+            }
+        }
     }
 
     @Transactional
