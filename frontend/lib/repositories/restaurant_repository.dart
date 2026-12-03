@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import '../core/api/api_mode.dart';
 import '../core/database/database_helper.dart';
 import '../services/backend_api_client.dart';
+import '../services/auth_token_storage.dart';
 import '../services/sync_service.dart';
 
 class RestaurantRepository {
@@ -36,6 +37,39 @@ class RestaurantRepository {
     // Offline: read from local SQLite
     final db = await _dbHelper.database;
 
+    return db.query('restaurants', orderBy: 'id ASC');
+  }
+
+  /// Branch selection uses cloud identity after online sign-in, while business
+  /// data remains local on the Edge host. If the cloud is unavailable, use the
+  /// already bootstrapped SQLite branch list.
+  Future<List<Map<String, dynamic>>> getRestaurantsForEdgeSetup() async {
+    final token = await AuthTokenStorage.readAccessToken();
+    if (token != null && token.isNotEmpty) {
+      try {
+        final response = await _apiClient.getJson('/api/v1/branches');
+        if (response is! List) {
+          throw const FormatException('Expected a branch list from the backend');
+        }
+        return response
+            .map((item) => Map<String, dynamic>.from(item as Map))
+            .where((branch) => branch['active'] != false)
+            .toList();
+      } on BackendApiException catch (error) {
+        // Do not let invalid credentials or denied access fall back to local
+        // data. A remembered session may use SQLite only for transport/server
+        // outages while its secure cloud session is still present.
+        if ((error.statusCode < 500 || error.statusCode >= 600) ||
+            await AuthTokenStorage.readAccessToken() == null) {
+          rethrow;
+        }
+      } catch (_) {
+        // Transport failures (for example, the internet being unavailable)
+        // fall through to the already provisioned local Edge workspace.
+        if (await AuthTokenStorage.readAccessToken() == null) rethrow;
+      }
+    }
+    final db = await _dbHelper.database;
     return db.query('restaurants', orderBy: 'id ASC');
   }
 

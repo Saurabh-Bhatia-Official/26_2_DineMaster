@@ -1,9 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 import 'package:go_router/go_router.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/api/api_mode.dart';
 import '../core/database/database_helper.dart';
 import '../repositories/restaurant_repository.dart';
+import '../services/edge_host_credentials.dart';
+import '../services/edge_host_provisioning.dart';
 
 const _orange = Color(0xFFE56A2F);
 const _ink = Color(0xFF202326);
@@ -52,7 +56,7 @@ class _BranchSelectionScreenState extends State<BranchSelectionScreen> {
     try {
       final restaurants =
           await (widget.restaurantsLoader?.call() ??
-              RestaurantRepository().getRestaurants());
+              RestaurantRepository().getRestaurantsForEdgeSetup());
       if (!mounted) return;
 
       final activeBranchId = DatabaseHelper.currentRestaurantId;
@@ -116,10 +120,52 @@ class _BranchSelectionScreenState extends State<BranchSelectionScreen> {
     });
 
     try {
-      DatabaseHelper.currentRestaurantId = id;
-      await ApiMode.setCurrentRestaurantId(id);
+      var selectedId = id;
+      final cloudSyncId = branch['syncId']?.toString();
+      if (!kIsWeb && branch.containsKey('tenantId') &&
+          (cloudSyncId == null || cloudSyncId.isEmpty)) {
+        throw StateError(
+          'The cloud database is missing Edge identity migrations. Apply the approved M28 migrations before setting up offline mode.',
+        );
+      }
+      if (!kIsWeb && cloudSyncId != null && cloudSyncId.isNotEmpty) {
+        final db = await DatabaseHelper.instance.database;
+        final existing = await db.query(
+          'restaurants',
+          columns: ['id'],
+          where: 'sync_id = ?',
+          whereArgs: [cloudSyncId],
+          limit: 1,
+        );
+        if (existing.isEmpty) {
+          selectedId = await db.insert('restaurants', {
+            'name': _value(branch, 'name').isEmpty
+                ? 'Branch $id'
+                : _value(branch, 'name'),
+            'address': _value(branch, 'address'),
+            'phone': _value(branch, 'phone'),
+            'created_at': DateTime.now().toIso8601String(),
+            'sync_id': cloudSyncId,
+          });
+        } else {
+          selectedId = (existing.first['id'] as num).toInt();
+        }
+
+        final hostId = await EdgeHostCredentials.hostId();
+        if (hostId == null) {
+          await EdgeHostProvisioning().activateBranch(id);
+        } else if (await EdgeHostCredentials.branchSyncId() != cloudSyncId) {
+          throw StateError(
+            'This computer is already registered as the Edge host for another branch.',
+          );
+        }
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setBool('use_backend_api', false);
+      }
+      DatabaseHelper.currentRestaurantId = selectedId;
+      await ApiMode.setCurrentRestaurantId(selectedId);
       if (mounted) context.go('/dashboard');
-    } catch (_) {
+    } catch (error) {
       DatabaseHelper.currentRestaurantId = previousBranchId;
       if (!mounted) return;
       setState(() {
@@ -127,7 +173,7 @@ class _BranchSelectionScreenState extends State<BranchSelectionScreen> {
         _pendingBranchId = null;
         _isSelecting = false;
       });
-      _showMessage('We couldn’t select that branch. Please try again.');
+      _showMessage(error.toString());
     }
   }
 
@@ -163,6 +209,10 @@ class _BranchSelectionScreenState extends State<BranchSelectionScreen> {
                       _topBar(narrow: narrow),
                       const SizedBox(height: 24),
                       _workspaceBanner(narrow: narrow),
+                      if (kIsWeb) ...[
+                        const SizedBox(height: 14),
+                        _webOfflineNotice(),
+                      ],
                       const SizedBox(height: 30),
                       _directoryHeader(narrow: narrow),
                       const SizedBox(height: 16),
@@ -219,6 +269,28 @@ class _BranchSelectionScreenState extends State<BranchSelectionScreen> {
           ),
         ),
     ],
+  );
+
+  Widget _webOfflineNotice() => Container(
+    padding: const EdgeInsets.all(16),
+    decoration: BoxDecoration(
+      color: const Color(0xFFFFF4E8),
+      border: Border.all(color: const Color(0xFFF2C99F)),
+      borderRadius: BorderRadius.circular(14),
+    ),
+    child: const Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(Icons.info_outline, color: _orange),
+        SizedBox(width: 10),
+        Expanded(
+          child: Text(
+            'Offline orders need the Windows desktop app. Browser mode sends orders to the backend and cannot save them to local SQLite.',
+            style: TextStyle(color: _ink, height: 1.4),
+          ),
+        ),
+      ],
+    ),
   );
 
   Widget _workspaceBanner({required bool narrow}) => Container(

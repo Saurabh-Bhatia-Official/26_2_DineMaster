@@ -130,11 +130,11 @@ class EdgeHostProvisioning {
         : await ApiConfig.getBaseUrl();
     final uri = raw.isEmpty ? null : Uri.tryParse(raw);
     if (uri == null ||
-        uri.scheme != 'https' ||
+        !ApiConfig.usesAllowedTransport(uri) ||
         !uri.hasAuthority ||
         uri.userInfo.isNotEmpty) {
       throw StateError(
-        'Edge enrollment requires a configured HTTPS cloud API URL',
+        'Edge enrollment requires HTTPS, or localhost HTTP in a debug native app',
       );
     }
     return uri;

@@ -1,7 +1,7 @@
 # M28 Edge Host Isolated Prototype Setup
 
-**Status:** Development-only guide for the current fail-closed prototype plus disabled host-enrollment foundation. It does not configure a usable Edge host, issue credentials, or enable LAN operations.  
-**Restrictions:** Use synthetic data and a local test database. Never use production/Neon URLs, keys, certificates, or database files. Automatic synchronization is not implemented.
+**Status:** Development-only, single-computer SQLite-to-PostgreSQL sync path. Cloud staff login, branch selection, host enrollment, durable order outbox, and menu pull are wired, but the full Flutter-to-PostgreSQL flow has not been verified end to end.
+**Restrictions:** Use synthetic data and an isolated local PostgreSQL database. Never use production/Neon URLs, keys, certificates, or database files. This is not approved for operational rollout.
 
 ## Current prototype limits
 
@@ -9,11 +9,23 @@
 - When explicitly enabled, it requires a TLS certificate and private key and binds to `127.0.0.1:8082` only. It is not reachable by LAN clients.
 - Generic network SQL is retired. `/api/db/*` returns `426 LEGACY_SQL_DISABLED`; Flutter `NetworkDatabase` throws `CLIENT_UPGRADE_REQUIRED` without making a network request.
 - `POST /api/order` returns `426 GUEST_CAPABILITY_REQUIRED` until scoped guest authorization and a domain handler exist.
-- Only the minimal `GET /api/edge/v1/capabilities` endpoint is available. It reports that authenticated domain operations and automatic synchronization are disabled.
+- The Shelf LAN API still exposes only `GET /api/edge/v1/capabilities`; authenticated LAN domain operations are unavailable. This is separate from the cloud sync API.
 - Port 8083 is not bound. Authenticated WSS is not implemented.
-- Edge user grants, signed offline authorization, host rebind/revocation, and epoch recovery are not implemented. Offline login is unavailable until signed grants exist. Host activation has only a disabled development foundation; it is not a usable host setup flow.
-- Spring host activation routes are present but disabled unless `EDGE_CONTROL_PLANE_ENABLED=true`. V35 must be validated on an isolated disposable PostgreSQL database before development use. Enrollment currently returns identity only and no usable credential; do not enable it for operational use.
+- The cloud sync MVP supports pushing `orders` and `order_items` and pulling the menu only. It does not sync payments, KOT, tables, inventory, reservations, customers, or staff.
+- Signed offline user grants, cold-start offline authorization, host rebind/revocation, and epoch recovery are not implemented. Keep the app session active during an internet outage; a supported secure offline sign-in after logout or app restart is not available yet.
+- Native branch selection bootstraps the selected cloud branch into local SQLite and enrolls this computer as its Edge sync host. This requires `EDGE_CONTROL_PLANE_ENABLED=true`, `M28_SYNC_ENABLED=true`, valid Edge JWT signing keys, and Flyway V34-V37 applied on the isolated development database. Enrollment and sync remain disabled by default in `application.yml`.
 - Do not expose this prototype to another device, even on a private LAN.
+
+## 0. First-run cloud-to-local setup
+
+1. Start the backend against an isolated local PostgreSQL database with migrations V34-V37 applied. Configure development-only `EDGE_JWT_PRIVATE_KEY_PEM` and `EDGE_JWT_PUBLIC_KEY_PEM` values, then enable the two development flags listed above.
+2. Start the native Flutter app while the cloud API is reachable and sign in with an existing Owner account.
+3. Select the branch on the computer that will hold its SQLite database. The app creates the local branch identity, registers this computer, and starts the supported menu/order sync path. Branch operations then use local SQLite; internet availability controls sync, not where those orders are first written.
+4. When connectivity returns, pending orders and order items retry automatically; menu changes are pulled from PostgreSQL.
+
+Use `flutter run -d windows` (or the installed Windows desktop app) for this flow. Flutter Web always uses the backend API and does not register an Edge host or use the SQLite outbox. For local development only, a debug Windows app may enroll and sync through `http://localhost` or `http://127.0.0.1`; remote and release builds still require HTTPS.
+
+This first-run flow does not make secure cold-start offline login available. Branch operations can continue in SQLite while the already-authenticated app remains open, but offline authorization after logout or app restart still needs signed user grants.
 
 ## 1. Create a local development certificate
 

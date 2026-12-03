@@ -470,10 +470,12 @@ class SyncEngine {
         : await ApiConfig.getBaseUrl();
     final base = raw.isEmpty ? null : Uri.tryParse(raw);
     if (base == null ||
-        base.scheme != 'https' ||
+        !ApiConfig.usesAllowedTransport(base) ||
         !base.hasAuthority ||
         base.userInfo.isNotEmpty) {
-      throw StateError('Synchronization requires a configured HTTPS cloud URL');
+      throw StateError(
+        'Synchronization requires HTTPS, or localhost HTTP in a debug native app',
+      );
     }
     return base.resolve(path);
   }

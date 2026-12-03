@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -81,49 +80,41 @@ class _LoginScreenState extends State<LoginScreen> {
       final tenantCode = _tenantCodeController.text.trim();
       final password = _passwordController.text;
       final prefs = await SharedPreferences.getInstance();
-      final useBackendApi =
-          kIsWeb || (prefs.getBool('use_backend_api') ?? true);
-
-      if (useBackendApi) {
-        if (tenantCode.isEmpty) {
-          setState(() => _loginError = 'Enter your tenant code to sign in.');
-          return;
-        }
-        final user = await UserRepository().login(
-          tenantCode,
-          username,
-          password,
-        );
-        if (!mounted) return;
-        // The backend authenticates the account and returns its authoritative
-        // role. The role dropdown is only used by the local database flow; it
-        // is not part of the backend login request, so comparing it here can
-        // reject a valid login (for example, a server response with role CHEF
-        // while the dropdown still shows Manager).
-        if (user == null) {
-          setState(
-            () => _loginError =
-                'Invalid email or password. Check your details and try again.',
-          );
-          return;
-        }
-        if (user.mustChangePassword) {
-          await _changeInitialPassword(password);
-          return;
-        }
-        await prefs.setBool('remember_me', _rememberMe);
-        if (mounted) context.go('/branch_selection');
+      // Cloud credentials establish the session. The API mode preference only
+      // controls business-data routing after the branch Edge host is selected.
+      if (tenantCode.isEmpty) {
+        setState(() => _loginError = 'Enter your tenant code to sign in.');
         return;
       }
-
-      await prefs.remove('token');
-      await prefs.remove('flutter.token');
-      if (mounted) {
+      // Authentication is always cloud-owned. After the Edge host is bound,
+      // branch operations use SQLite and synchronize through the host outbox.
+      await prefs.setBool('use_backend_api', true);
+      final user = await UserRepository().login(
+        tenantCode,
+        username,
+        password,
+      );
+      if (!mounted) return;
+      // The backend authenticates the account and returns its authoritative
+      // role. The role dropdown is only used by the local database flow; it
+      // is not part of the backend login request, so comparing it here can
+      // reject a valid login (for example, a server response with role CHEF
+      // while the dropdown still shows Manager).
+      if (user == null) {
         setState(
           () => _loginError =
-              'Offline sign-in is unavailable until this device has a valid signed Edge grant.',
+              'Invalid email or password. Check your details and try again.',
         );
+        return;
       }
+      if (user.mustChangePassword) {
+        await _changeInitialPassword(password);
+        return;
+      }
+      await prefs.setBool('remember_me', _rememberMe);
+      if (mounted) context.go('/branch_selection');
+      return;
+
     } on BackendApiException catch (error) {
       if (!mounted) return;
       setState(

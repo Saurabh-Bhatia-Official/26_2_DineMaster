@@ -15,6 +15,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 
 import java.time.OffsetDateTime;
+import java.util.UUID;
 
 @Entity
 @Table(name = "restaurants")
@@ -39,6 +40,10 @@ public class Restaurant {
 
     @Column(name = "tenant_id", nullable = false)
     private Long tenantId;
+
+    /** Stable cross-database identity used by the Edge SQLite bootstrap. */
+    @Column(name = "sync_id", nullable = false, updatable = false)
+    private UUID syncId;
 
     @Column(nullable = false, length = 20)
     private String code;
@@ -68,6 +73,9 @@ public class Restaurant {
     protected void onCreate() {
         if (createdAt == null) {
             createdAt = OffsetDateTime.now();
+        }
+        if (syncId == null) {
+            syncId = UUID.randomUUID();
         }
     }
 
@@ -108,6 +116,8 @@ public class Restaurant {
     public Long getTenantId() { return tenantId; }
 
     public void setTenantId(Long tenantId) { this.tenantId = tenantId; }
+    public UUID getSyncId() { return syncId; }
+    public void setSyncId(UUID syncId) { this.syncId = syncId; }
     public String getCode() { return code; }
     public void setCode(String code) { this.code = code; }
     public String getTimezone() { return timezone; }

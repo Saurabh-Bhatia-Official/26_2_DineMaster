@@ -31,6 +31,16 @@ class ApiConfig {
     return kReleaseMode || kIsWeb;
   }
 
+  /// In debug builds, native clients may talk to a backend on this computer
+  /// over HTTP. Remote hosts and all web/release clients still require HTTPS.
+  static bool usesAllowedTransport(Uri uri) {
+    if (uri.scheme == 'https') return true;
+    if (!kDebugMode || kIsWeb || uri.scheme != 'http') return false;
+    return const {'localhost', '127.0.0.1', '::1'}.contains(
+      uri.host.toLowerCase(),
+    );
+  }
+
   /// Default backend URL depending on the current execution environment.
   static String get defaultBackendUrl {
     if (envApiBaseUrl.isNotEmpty) {

@@ -61,7 +61,8 @@ public class EdgeHostEnrollmentController {
         var branch = branches.findById(body.branchId()).orElse(null);
         if (actor == null || branch == null || branch.getDeletedAt() != null
                 || !java.util.Objects.equals(actor.getTenantId(), branch.getTenantId())
-                || !userBranches.isAssigned(actor.getId(), branch.getId())
+                || (!com.dinemaster.role.Roles.matches(actor.getRole(), "OWNER")
+                    && !userBranches.isAssigned(actor.getId(), branch.getId()))
                 || tenants.findById(branch.getTenantId()).filter(com.dinemaster.tenant.Tenant::isActive).isEmpty())
             return ResponseEntity.notFound().build();
         byte[] bytes = new byte[32]; random.nextBytes(bytes);
