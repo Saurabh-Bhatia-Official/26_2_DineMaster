@@ -29,6 +29,8 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
     long countByCategoryRef_Id(Long categoryId);
     long countByCategoryRef_IdAndAvailableTrue(Long categoryId);
     List<Product> findByRestaurant_IdAndCategoryRef_IdAndAvailableTrue(Long restaurantId, Long categoryId);
+    List<Product> findByRestaurant_IdAndCategoryRef_IdInAndAvailableTrue(
+            Long restaurantId, List<Long> categoryIds);
     List<Product> findByTenantIdAndDeletedAtIsNullOrderByNameAsc(Long tenantId);
     List<Product> findByRestaurant_IdAndDeletedAtIsNullOrderByNameAsc(Long restaurantId);
     Optional<Product> findByIdAndTenantIdAndDeletedAtIsNull(Long id, Long tenantId);

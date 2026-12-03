@@ -87,7 +87,10 @@ A complete enterprise-grade Restaurant ERP & POS Management System built with Fl
 ## Tech Stack
 
 - **Frontend**: Flutter (Latest)
-- **Database**: SQLite (via `sqflite`)
+- **Backend**: Spring Boot 3.3 / Java 21 (REST and WebSocket APIs)
+- **Server database**: PostgreSQL with Flyway migrations; H2 for backend tests
+- **Local/offline database**: SQLite via `sqflite`
+- **Catalog caching**: Redis through Spring Cache
 - **State Management**: BLoC (Setup ready)
 - **Local Server**: Shelf (for Localhost Web Ordering)
 

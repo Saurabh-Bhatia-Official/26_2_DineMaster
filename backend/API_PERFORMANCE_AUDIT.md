@@ -1,19 +1,19 @@
 # DineMaster Backend API Performance Audit
 
-**Audit date:** 2026-11-20  
+**Audit date:** 2026-12-03
 **Scope:** `backend/src/main/java`, Spring configuration, Flyway migrations, and backend tests.  
-**Status:** Source-level audit; no application/database load test was possible in this phase.
+**Status:** Source-level audit with automated test verification; no production-like application/database load test was available.
 
 ## Executive summary
 
-The backend has 21 REST controller classes, 192 Java source files, 33 repository classes/interfaces (including the JDBC dashboard repository), and 31 Flyway migrations. It already has useful foundations: Spring Data JPA and JDBC, `spring.jpa.open-in-view=false`, Flyway-managed PostgreSQL schema, DTO mapping on order reads, branch-scoped indexes in later migrations, and pagination on the staff listing.
+The backend has 224 Java source files and 38 Flyway migrations. It uses Spring Data JPA and JDBC, `spring.jpa.open-in-view=false`, a Flyway-managed PostgreSQL schema, DTO mapping on order reads, branch-scoped indexes in later migrations, and pagination on the staff listing.
 
 The largest source-evidenced performance risks are:
 
 1. **Unbounded list reads:** order, product, customer, inventory, reservation, kitchen-board/history, tenant, and several other list endpoints load all matching rows. Some then filter and sort in application memory.
-2. **Query-per-row and query-per-item paths:** menu construction, guest menu construction, kitchen board rendering, staff list DTO mapping, and order/cart item validation scale database round trips with response/request size.
+2. **Query-per-row and query-per-item paths:** kitchen board rendering, staff list DTO mapping, and order/cart item validation can scale database round trips with response/request size.
 3. **Repeated authorization lookups:** `BranchScopeService.requireBranch` reloads the user and branch and checks membership. Callers commonly already loaded the user and may make multiple branch-scope calls in one request.
-4. **No Redis/cache or application metrics setup:** Redis/cache dependencies are absent; Actuator is absent and management endpoints are disabled by default.
+4. **Limited application metrics:** Redis-backed Spring Cache is configured for catalog and branch reference DTOs, but Actuator/Micrometer instrumentation is absent and management endpoints are disabled by default.
 5. **No measured database evidence:** SQL plans, production row counts, query timings, endpoint latency percentiles, cache hit rates, and connection utilization are unavailable. Index additions and connection-pool sizing therefore need staging/PostgreSQL evidence before finalizing.
 
 No source-level issue proves which endpoint is currently slow in production. Findings below identify query growth and work amplification; ranking is based on likely impact, not measured latency.
@@ -53,8 +53,8 @@ Two advice classes also participate in request processing: `ApiExceptionHandler`
 
 | Area / endpoint | Source evidence and current behavior | Performance risk | Direction |
 |---|---|---|---|
-| Menu: `GET /api/v1/menu` | `MenuController.menu` queries categories, then products separately per category, then calls `findByBranchIdAndProductId` once per product. It also constructs and hashes the complete response before returning `304 Not Modified`. | Roughly one product query per category plus one branch-configuration query per product; work remains full even on conditional requests. | Replace nested repository access with a branch/category/product projection and left join; preserve ETag/response contract and compute the validator from the projected representation. Cache the resulting branch-scoped DTO only after all write paths invalidate it. |
-| Guest menu: `GET /guest/menu` | `GuestOrderingService.menu` retrieves each branch-product configuration once in the filter and again in the mapper. | Up to two configuration queries per product, in addition to the base product query. | Reuse one joined projection shared with the authenticated menu read model; do not cache guest tokens or order state. |
+| Menu: `GET /api/v1/menu` | `MenuController.menu` reads a branch-scoped cached DTO and hashes the response for its ETag. On a cache miss, `CatalogCacheService.branchMenu` reads branch configuration and categories once, then loads available products for all active categories in one repository query and groups them in memory. | Product repository calls on a cache miss no longer grow with the number of active categories. ETag hashing still processes the complete response, including conditional `304` requests. | The category-level product-query amplification is fixed and covered by `CatalogCacheServiceTest`; preserve ETag behavior. Measure payload hashing and cache invalidation before further changes. |
+| Guest menu: `GET /guest/menu` | `GuestOrderingService.menu` uses a branch-scoped cached DTO from `CatalogCacheService.guestMenu`; the cache miss bulk-loads branch configuration once and reuses it while mapping products. | Database work on cache misses is bounded by the base product/configuration reads, while cache freshness depends on invalidation and TTL. | Verify cache hit/miss behavior and mutation invalidation under representative load; do not cache guest tokens or order state. |
 | Kitchen board/history: `GET /api/v1/kitchen-tickets` and `/history` | `KotQueryService.board` loads every KOT for the branch and filters/sorts in Java. `toKitchenCard` separately loads order items and KOT item snapshots per ticket; maps snapshots back to lines using a linear scan for each item. | At least two queries per ticket plus possible lazy association loads; full branch history, in-memory sorting/filtering, and quadratic item matching. | Select active-board/history rows and item data in bounded projections; push station/status/time filters and ordering into SQL; use page/continuation limits for history. |
 | Legacy KOT details: `GET /api/v1/orders/{id}/kots` | `M13KotController.byOrder` maps each KOT through `toResponse`, which queries KOT items per row. | Query count grows with KOT count in one order. | Fetch all KOT and item rows in one/two bulk queries and group by KOT ID. |
 | Staff list: `GET /api/v1/admin/staff` and `/api/v1/users` | `UserController.list` is paginated, but for each row calls `RolePermissionService.permissionsFor(...)` and `UserBranchRepository.findBranchIds(...)`. | Per-page query amplification; role grants are mostly repeated for identical roles/tenants. | Load role grants once per page/request and branch assignments for all page user IDs in one query; map to DTOs in a read-only transaction. |
@@ -108,40 +108,47 @@ Do not add all candidates mechanically. Validate query plans, selectivity, row c
 
 ## Redis caching assessment
 
-There is currently no Redis dependency, Spring Cache configuration, cache annotation, Redis environment configuration, or cache invalidation logic.
+Redis and Spring Cache are already configured for catalog and branch reference DTOs.
+
+| Cache family | Configured TTL | Invalidation behavior |
+|---|---:|---|
+| Branch catalog, guest menu, branch availability | 2 minutes | Branch/tenant catalog invalidation is scheduled after transaction commit. |
+| Categories, category details, branch details, branch hours | 10 minutes | Explicit tenant/category/branch invalidation is used by relevant write paths. |
+
+`CacheConfig` uses a Redis cache manager outside the `test` profile, typed JSON serializers, and a logging error handler that allows cacheable reads to fall back to the database. Tests cover DTO serialization and error-handler behavior, but no live Redis integration or cache hit-rate/stampede measurement was available.
 
 | Candidate | Assessment |
 |---|---|
-| Branch menu / guest menu | Strong read-heavy candidate. Cache only branch-scoped DTOs; ensure product, category, tax/menu availability, branch override, archive/delete, and category reorder writes invalidate the correct branch key. Keep ETag semantics. |
-| Categories / stable branch configuration | Potential candidate if read volume justifies it. Tenant/branch keys and mutation invalidation are mandatory; do not cache authorization results. |
-| Branch details/hours | Potential candidate with longer TTL, evicted after branch or hours mutations. |
-| Dashboard aggregates | Possible only with a short TTL and an explicit consistency decision. Order/payment, table, and inventory writes are spread across multiple services, so do not enable until invalidation coverage and acceptable staleness are tested. |
+| Branch menu / guest menu | Implemented as branch-scoped DTO caches with a 2-minute TTL. Verify product, category, tax/menu availability, branch override, archive/delete, and category reorder mutations invalidate the correct branch key. Keep ETag semantics. |
+| Categories / stable branch configuration | Category lists/details are cached for 10 minutes; tenant/category keys and mutation invalidation are used. Do not cache authorization results. |
+| Branch details/hours | Branch details and hours are cached for 10 minutes and have explicit branch invalidation paths. |
+| Dashboard aggregates | Not cached. Consider only with a short TTL and an explicit consistency decision; order/payment, table, and inventory writes span multiple services. |
 | Orders, payments, stock, reservations, sessions, auth data, guest service calls | Do not cache initially; these are mutable, operational, security-sensitive, or real-time data. |
 
-Use cache DTOs rather than Hibernate entities, explicit cache names and branch/tenant keys, environment-based Redis settings, per-cache TTLs, and an error handler that logs Redis cache failures while allowing the database-backed read to proceed. Cache invalidation must occur only after a successful transaction commit. Measure hit/miss and stampede behavior before adding locking or more elaborate cache mechanics.
+The existing cache uses DTOs rather than Hibernate entities, explicit cache names and branch/tenant keys, environment-based Redis settings, per-cache TTLs, and an error handler that logs Redis cache failures while allowing database-backed reads to proceed. Cache invalidation is scheduled after successful transaction commit. Measure hit/miss and stampede behavior before adding locking or more elaborate cache mechanics.
 
 ## Configuration and observability gap
 
 - `application.yml` uses environment-substituted DB/JWT/cloud settings and Flyway, but has no explicit `spring.datasource.hikari.*` sizing/timeouts or validation from observed pool demand. Spring Boot's default pool is HikariCP; defaults are not workload tuning.
-- `spring-boot-starter-actuator`, a Micrometer registry, and Redis dependencies are absent from `backend/pom.xml`.
+- `spring-boot-starter-actuator` and a Micrometer registry are absent from `backend/pom.xml`; Redis support is present.
 - `management.endpoints.enabled-by-default=false`; there is no explicit Actuator exposure configuration.
 - No source configuration was found for HTTP latency histograms, SQL execution-time metrics, slow-query thresholds, Redis hit/miss metrics, or load-test tooling.
 - If observability is added, expose only required endpoints (health/info and an authenticated/internal metrics endpoint), use bounded metric tags, and never tag metrics with user IDs, raw paths, SQL values, or other high-cardinality/sensitive data. HTTP metrics can cover endpoint latency/error rate; Hikari metrics cover pool usage; database statement timing needs explicit instrumentation or a supported datasource/ORM observation path.
 
 ## Tests and measurement limits
 
-- Backend tests exist for controller flows and selected service/repository logic. `application-test.yml` uses H2, disables Flyway, and creates a test schema; it does not validate production Flyway migrations or PostgreSQL query plans.
-- No Redis/cache integration tests, PostgreSQL Testcontainers configuration, query-count/N+1 tests, or repeatable load-test report was identified in the inspected test/resource setup.
-- A baseline test run was attempted with `backend/mvnw.cmd test`, but the Maven wrapper stopped before compilation because `JAVA_HOME` is not defined in this environment.
-- No Neon/PostgreSQL connection or production-like dataset was available for query plans or load tests. Therefore no measured before/after latency, throughput, pool size, or cache hit rate is claimed by this audit.
+- Backend tests use H2, disable Flyway, and create a test schema; they do not validate production Flyway migrations or PostgreSQL query plans. The complete backend suite passed: 122 tests, 0 failures, 0 errors, 1 skipped.
+- Flutter's complete test suite passed: 60 tests, 0 failures, 1 skipped. Flutter analysis reported no issues. The tests were run from a temporary copy outside OneDrive because in-place asset cleanup failed.
+- Cache DTO serialization/error handling and a regression assertion for the branch-menu bulk product query are covered. No live Redis integration test, PostgreSQL Testcontainers run, SQL query-count assertion, or repeatable load-test report is available.
+- No production PostgreSQL connection or production-like dataset was available for query plans or load tests. No measured before/after endpoint latency, throughput, pool utilization, Lighthouse score, or cache hit rate is claimed.
 
 ## Proposed implementation order
 
-1. Establish a runnable baseline and staging PostgreSQL measurements; capture query counts/timings and load-test p50/p95/p99, throughput, error rate, and pool utilization.
-2. Optimize high-impact query shapes without changing response contracts: joined menu projections, bulk staff branch/role mapping, set-based cart/order product loads, and batched KOT read models.
+1. Establish a staging PostgreSQL/browser baseline; capture query counts/timings and load-test p50/p95/p99, throughput, error rate, and pool utilization. This remains blocked on a representative environment and dataset.
+2. Continue optimizing high-impact query shapes without changing response contracts: bulk staff branch/role mapping, set-based cart/order product loads, and batched KOT read models. The dashboard aggregates and branch-menu product query have already been optimized.
 3. Add database-level filtering and bounded pagination for high-growth lists, resolving the Flutter/API compatibility strategy before changing list response semantics.
 4. Add only query-plan-justified Flyway indexes and production-safe Hikari configuration.
-5. Add Spring Cache/Redis configuration and cache only validated read-mostly DTOs; test transaction-aware invalidation and Redis outage fallback.
+5. Verify the existing Spring Cache/Redis configuration under load, including transaction-aware invalidation and Redis outage fallback; do not add more caching until freshness and consistency are measured.
 6. Add Actuator/Micrometer instrumentation, repeatable staging load tests, and the remaining implementation documentation.
 7. Run backend tests, PostgreSQL migration/integration tests, cache invalidation/outage tests, and Flutter/Postman contract checks; compare against the baseline.
 

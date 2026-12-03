@@ -134,7 +134,12 @@ public class OrderController {
     @PreAuthorize("hasAuthority('order:view')")
     public ResponseEntity<List<OrderResponse>> getOrders(
             @RequestParam(required = false) Long restaurantId, @RequestParam(required = false) String waiterId,
+            @RequestParam(required = false) Integer limit,
             Authentication authentication) {
+        if (limit != null && (limit < 1 || limit > 100)) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    HttpStatus.BAD_REQUEST, "limit must be between 1 and 100");
+        }
         var user = branchScope.requireUser(authentication);
         boolean waiter = com.dinemaster.role.Roles.matches(user.getRole(), "WAITER");
         if (waiter && waiterId != null && !"me".equalsIgnoreCase(waiterId))
@@ -149,7 +154,11 @@ public class OrderController {
         } else {
             throw new org.springframework.web.server.ResponseStatusException(HttpStatus.BAD_REQUEST, "restaurantId is required for this role");
         }
-        var orders = branchIds.stream().flatMap(branchId -> orderService.getOrdersByRestaurant(branchId).stream()).toList();
+        boolean canLimitInDatabase = limit != null && !waiter && waiterId == null;
+        var orders = branchIds.stream()
+                .flatMap(branchId -> orderService
+                        .getOrdersByRestaurant(branchId, canLimitInDatabase ? limit : null).stream())
+                .toList();
         if (waiter)
             orders = orders.stream().filter(order -> java.util.Objects.equals(order.waiterId(), user.getId())
                     || java.util.Objects.equals(order.createdById(), user.getId())).toList();
@@ -158,6 +167,9 @@ public class OrderController {
             try { filterId = Long.valueOf(waiterId); }
             catch (NumberFormatException ex) { throw new org.springframework.web.server.ResponseStatusException(HttpStatus.BAD_REQUEST, "waiterId must be 'me' or a user id"); }
             orders = orders.stream().filter(order -> java.util.Objects.equals(order.waiterId(), filterId)).toList();
+        }
+        if (limit != null && !canLimitInDatabase) {
+            orders = orders.stream().limit(limit).toList();
         }
         return ResponseEntity.ok(orders);
     }

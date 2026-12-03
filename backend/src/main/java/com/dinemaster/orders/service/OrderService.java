@@ -29,6 +29,7 @@ import com.dinemaster.catalog.repository.BranchProductRepository;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import org.springframework.http.HttpStatus;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
@@ -224,13 +225,21 @@ public class OrderService {
 
         @Transactional(readOnly = true)
         public List<OrderResponse> getOrdersByRestaurant(Long restaurantId) {
+                return getOrdersByRestaurant(restaurantId, null);
+        }
+
+        @Transactional(readOnly = true)
+        public List<OrderResponse> getOrdersByRestaurant(Long restaurantId, Integer limit) {
                 if (!restaurantRepository.existsById(restaurantId)) {
                         throw new ResponseStatusException(
                                         HttpStatus.NOT_FOUND, "Restaurant not found");
                 }
 
-                return orderRepository
-                                .findByRestaurant_IdOrderByOrderTimeDesc(restaurantId)
+                var orders = limit == null
+                                ? orderRepository.findByRestaurant_IdOrderByOrderTimeDesc(restaurantId)
+                                : orderRepository.findByRestaurant_IdOrderByOrderTimeDesc(
+                                                restaurantId, PageRequest.of(0, limit));
+                return orders
                                 .stream()
                                 .map(OrderResponse::from)
                                 .toList();

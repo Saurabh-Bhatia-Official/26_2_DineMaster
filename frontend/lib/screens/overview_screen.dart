@@ -9,7 +9,6 @@ import 'package:dine_master/core/theme/app_colors.dart';
 import '../core/api/api_mode.dart';
 import '../core/database/database_helper.dart';
 import '../models/order_model.dart';
-import '../models/table_model.dart';
 import '../repositories/order_api_repository.dart';
 import '../repositories/table_repository.dart';
 import '../services/backend_api_client.dart';
@@ -37,18 +36,23 @@ class _OverviewScreenState extends State<OverviewScreen> {
   List<double?> _trend = [];
   List<OrderModel> _recentOrders = [];
   StreamSubscription? _syncSubscription;
+  Timer? _overviewRefreshTimer;
 
   @override
   void initState() {
     super.initState();
     _loadOverviewData();
     _syncSubscription = SyncService.instance.syncEvents.listen((_) {
-      if (mounted) _loadOverviewData();
+      _overviewRefreshTimer?.cancel();
+      _overviewRefreshTimer = Timer(const Duration(milliseconds: 300), () {
+        if (mounted) _loadOverviewData();
+      });
     });
   }
 
   @override
   void dispose() {
+    _overviewRefreshTimer?.cancel();
     _syncSubscription?.cancel();
     super.dispose();
   }
@@ -77,6 +81,8 @@ class _OverviewScreenState extends State<OverviewScreen> {
   }
 
   Future<void> _loadOverviewData() async {
+    _overviewRefreshTimer?.cancel();
+    _overviewRefreshTimer = null;
     if (mounted) setState(() => _isLoading = true);
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -88,8 +94,7 @@ class _OverviewScreenState extends State<OverviewScreen> {
         final today = DateTime.now();
         final responses = await Future.wait([
           _summaryFor(branchId, today),
-          OrderApiRepository().getOrders(branchId),
-          TableRepository().getTables(),
+          OrderApiRepository().getOrders(branchId, limit: 5),
           _revenueTrendFor(branchId, _rangeDays),
         ]);
         final summary = responses.first as Map<String, dynamic>;
@@ -100,9 +105,7 @@ class _OverviewScreenState extends State<OverviewScreen> {
         final avg = _metric(metrics, 'averageOrderValue');
         final lowStock = _metric(metrics, 'lowStockAlerts');
         final orders = responses[1] as List<OrderModel>;
-        final tables = responses[2] as List<TableModel>;
-        final activeTables = tables.where((table) => table.isActive).toList();
-        final trend = responses[3] as List<dynamic>;
+        final trend = responses[2] as List<dynamic>;
         final series = trend.map((raw) {
           if (raw is! Map) return null;
           final value = raw['revenue'];
@@ -115,23 +118,12 @@ class _OverviewScreenState extends State<OverviewScreen> {
           _totalSales = revenue ?? 0;
           _averageOrder = avg;
           _lowStockCount = lowStock?.toInt() ?? 0;
-          _occupiedTablesCount = activeTables.where((t) => t.isOccupied).length;
-          _totalTablesCount = activeTables.length;
-          _recentOrders = orders
-            ..sort((a, b) => b.orderTime.compareTo(a.orderTime));
-          _recentOrders = _recentOrders.take(5).toList();
-          _liveOrdersCount = orders
-              .where(
-                (o) => const {
-                  'Received',
-                  'Sent to Kitchen',
-                  'Preparing',
-                  'Cooking',
-                  'Ready',
-                  'Billing Pending',
-                }.contains(o.status),
-              )
-              .length;
+          _occupiedTablesCount =
+              _metric(metrics, 'occupiedTableCount')?.toInt() ?? 0;
+          _totalTablesCount =
+              _metric(metrics, 'activeTableCount')?.toInt() ?? 0;
+          _recentOrders = orders;
+          _liveOrdersCount = _metric(metrics, 'liveOrdersCount')?.toInt() ?? 0;
           _trend = series;
           _hasTrend = series.any((value) => value != null);
           _isLoading = false;

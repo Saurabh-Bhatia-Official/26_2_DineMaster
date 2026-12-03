@@ -62,15 +62,23 @@ public class DashboardController {
         boolean canSeeTables = authentication.getAuthorities().stream()
                 .anyMatch(a -> a.getAuthority().equals("table:view"));
         if (canSeeTables) {
-            long activeTables = dashboard.activeTables(branchId);
-            metrics.put("occupancy", Map.of("value", activeTables == 0 ? BigDecimal.ZERO
-                    : BigDecimal.valueOf(dashboard.occupiedTables(branchId) * 100.0 / activeTables)
+            DashboardReadRepository.TableCounts tableCounts = dashboard.tableCounts(branchId);
+            metrics.put("occupancy", Map.of("value", tableCounts.active() == 0 ? BigDecimal.ZERO
+                    : BigDecimal.valueOf(tableCounts.occupancy() * 100.0 / tableCounts.active())
                             .setScale(2, RoundingMode.HALF_UP), "unit", "PERCENT", "visible", true));
+            metrics.put("activeTableCount", tableCounts.active());
+            metrics.put("occupiedTableCount", tableCounts.occupied());
+        }
+        boolean canSeeOrders = authentication.getAuthorities().stream()
+                .anyMatch(a -> a.getAuthority().equals("order:view"));
+        if (canSeeOrders) {
+            metrics.put("liveOrdersCount", dashboard.liveOrders(branchId));
         }
 
         List<String> unavailable = new java.util.ArrayList<>(List.of(
                 "orderCount", "activeOrders", "delayedOrders", "paymentModeSplit", "hourlySales"));
         if (!canSeeTables) unavailable.add("occupancy");
+        if (!canSeeOrders) unavailable.add("liveOrdersCount");
         if (authentication.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals("inventory:view"))) {
             metrics.put("lowStockAlerts", Map.of("value", dashboard.lowStockItems(branchId), "visible", true));
         } else {

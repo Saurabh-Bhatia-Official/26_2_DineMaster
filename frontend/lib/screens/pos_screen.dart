@@ -1,4 +1,4 @@
-﻿import '../core/platform/video_file_controller.dart';
+import '../core/platform/video_file_controller.dart';
 
 import 'package:dine_master/core/theme/app_colors.dart';
 
@@ -14,6 +14,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../repositories/product_repository.dart';
 import '../models/product_model.dart';
 import '../core/database/database_helper.dart';
+import '../core/booking/booking_time_rules.dart';
 import '../core/api/api_mode.dart';
 import '../repositories/table_repository.dart';
 import '../repositories/order_api_repository.dart';
@@ -144,31 +145,34 @@ class _PosScreenState extends State<PosScreen>
         setState(() {
           _cartItems
             ..clear()
-            ..addAll(items.map((item) {
-              final product = _products.cast<ProductModel?>().firstWhere(
-                    (candidate) => candidate?.id == item.productId,
-                    orElse: () => null,
-                  ) ??
-                  ProductModel(
-                    id: item.productId,
-                    name: item.productName ?? 'Item ${item.productId}',
-                    price: item.price,
-                    category: '',
-                    isVeg: 1,
-                    isAvailable: true,
-                  );
-              return <String, dynamic>{
-                'product': product,
-                'quantity': item.quantity,
-                if (item.notes != null) 'notes': item.notes,
-              };
-            }));
+            ..addAll(
+              items.map((item) {
+                final product =
+                    _products.cast<ProductModel?>().firstWhere(
+                      (candidate) => candidate?.id == item.productId,
+                      orElse: () => null,
+                    ) ??
+                    ProductModel(
+                      id: item.productId,
+                      name: item.productName ?? 'Item ${item.productId}',
+                      price: item.price,
+                      category: '',
+                      isVeg: 1,
+                      isAvailable: true,
+                    );
+                return <String, dynamic>{
+                  'product': product,
+                  'quantity': item.quantity,
+                  if (item.notes != null) 'notes': item.notes,
+                };
+              }),
+            );
           _editingOrderId = orderId;
           _backendOrderTotal = order.totalAmount;
           _selectedTableId = order.tableId;
           final normalizedType = order.type.trim().toLowerCase();
-          _selectedOrderType = normalizedType == 'dine in' ||
-                  normalizedType == 'dine-in'
+          _selectedOrderType =
+              normalizedType == 'dine in' || normalizedType == 'dine-in'
               ? 'Table Order'
               : normalizedType == 'takeaway'
               ? 'Walk-in Customer'
@@ -270,33 +274,38 @@ class _PosScreenState extends State<PosScreen>
           return;
         }
         final orders = await _orderApiRepository.getOrders(restaurantId);
-        final activeOrders = orders.where((order) {
-          final status = order.status.toUpperCase();
-          return status == 'DRAFT' ||
-              status == 'CONFIRMED' ||
-              status == 'BILLED';
-        }).map((order) {
-          final matchingTables = _tables
-              .where((item) => item.id == order.tableId)
-              .toList();
-          final table = matchingTables.isEmpty ? null : matchingTables.first;
-          final rawStatus = order.status.toUpperCase();
-          return <String, dynamic>{
-            ...order.toMap(),
-            'status': rawStatus == 'DRAFT'
-                ? 'Received'
-                : rawStatus == 'BILLED'
-                ? 'Billing Pending'
-                : table?.status.toUpperCase() == 'BILLING PENDING' ||
-                      table?.status.toUpperCase() == 'BILL REQUESTED'
-                ? 'Billing Pending'
-                : 'Sent to Kitchen',
-            'table_number': table?.tableNumber,
-            'paid_amount': order.paymentStatus.toUpperCase() == 'PAID'
-                ? order.totalAmount
-                : 0.0,
-          };
-        }).toList();
+        final activeOrders = orders
+            .where((order) {
+              final status = order.status.toUpperCase();
+              return status == 'DRAFT' ||
+                  status == 'CONFIRMED' ||
+                  status == 'BILLED';
+            })
+            .map((order) {
+              final matchingTables = _tables
+                  .where((item) => item.id == order.tableId)
+                  .toList();
+              final table = matchingTables.isEmpty
+                  ? null
+                  : matchingTables.first;
+              final rawStatus = order.status.toUpperCase();
+              return <String, dynamic>{
+                ...order.toMap(),
+                'status': rawStatus == 'DRAFT'
+                    ? 'Received'
+                    : rawStatus == 'BILLED'
+                    ? 'Billing Pending'
+                    : table?.status.toUpperCase() == 'BILLING PENDING' ||
+                          table?.status.toUpperCase() == 'BILL REQUESTED'
+                    ? 'Billing Pending'
+                    : 'Sent to Kitchen',
+                'table_number': table?.tableNumber,
+                'paid_amount': order.paymentStatus.toUpperCase() == 'PAID'
+                    ? order.totalAmount
+                    : 0.0,
+              };
+            })
+            .toList();
         if (mounted) setState(() => _activeOrders = activeOrders);
         return;
       }
@@ -348,7 +357,8 @@ class _PosScreenState extends State<PosScreen>
           );
           for (var item in recipeItems) {
             final stock = (item['available_stock'] as num?)?.toDouble() ?? 0.0;
-            final qtyNeeded = (item['quantity_used'] as num?)?.toDouble() ?? 0.0;
+            final qtyNeeded =
+                (item['quantity_used'] as num?)?.toDouble() ?? 0.0;
             if (stock < qtyNeeded) {
               isStockAvailable = false;
               break;
@@ -612,7 +622,9 @@ class _PosScreenState extends State<PosScreen>
         if (_selectedPaymentType == 'Split') {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
-              content: Text('Split payment is not available for backend orders yet.'),
+              content: Text(
+                'Split payment is not available for backend orders yet.',
+              ),
             ),
           );
           return;
@@ -630,9 +642,9 @@ class _PosScreenState extends State<PosScreen>
           context.go('/dashboard/waiter_order');
         } catch (error) {
           if (!mounted) return;
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Payment failed: $error')),
-          );
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(SnackBar(content: Text('Payment failed: $error')));
         }
         return;
       }
@@ -1120,8 +1132,7 @@ class _PosScreenState extends State<PosScreen>
         final status = order.status.toUpperCase();
         return order.tableId == tableId &&
             ['DRAFT', 'CONFIRMED', 'BILLED'].contains(status);
-      }).toList()
-        ..sort((a, b) => b.orderTime.compareTo(a.orderTime));
+      }).toList()..sort((a, b) => b.orderTime.compareTo(a.orderTime));
       return activeOrders.isEmpty ? null : activeOrders.first.id;
     }
 
@@ -1179,9 +1190,9 @@ class _PosScreenState extends State<PosScreen>
         onSuccess();
         await _loadActiveOrders();
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Order cancelled.')),
-          );
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(const SnackBar(content: Text('Order cancelled.')));
         }
       } catch (error) {
         if (mounted) {
@@ -2811,7 +2822,10 @@ class _PosScreenState extends State<PosScreen>
       children: [
         // Cart Header
         Padding(
-          padding: EdgeInsets.symmetric(horizontal: 16, vertical: compact ? 6 : 12),
+          padding: EdgeInsets.symmetric(
+            horizontal: 16,
+            vertical: compact ? 6 : 12,
+          ),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
@@ -2861,19 +2875,23 @@ class _PosScreenState extends State<PosScreen>
                   ),
                   if (_backendOrderTotal == null)
                     IconButton(
-                    icon: const Icon(Icons.delete_sweep_outlined, color: Colors.red, size: 20),
-                    // tooltip disabled,
-                    onPressed: () {
-                      setState(() {
-                        _cartItems.clear();
-                        _editingOrderId = null;
-                        _customerNameController.text = 'Walking Customer';
-                        _customerPhoneController.clear();
-                      });
-                    },
-                    constraints: const BoxConstraints(),
-                    padding: const EdgeInsets.all(4),
-                  ),
+                      icon: const Icon(
+                        Icons.delete_sweep_outlined,
+                        color: Colors.red,
+                        size: 20,
+                      ),
+                      // tooltip disabled,
+                      onPressed: () {
+                        setState(() {
+                          _cartItems.clear();
+                          _editingOrderId = null;
+                          _customerNameController.text = 'Walking Customer';
+                          _customerPhoneController.clear();
+                        });
+                      },
+                      constraints: const BoxConstraints(),
+                      padding: const EdgeInsets.all(4),
+                    ),
                 ],
               ),
             ],
@@ -2957,7 +2975,10 @@ class _PosScreenState extends State<PosScreen>
 
         // Order Type Selector
         Padding(
-          padding: EdgeInsets.symmetric(horizontal: 12, vertical: compact ? 4 : 8),
+          padding: EdgeInsets.symmetric(
+            horizontal: 12,
+            vertical: compact ? 4 : 8,
+          ),
           child: DropdownButtonFormField<String>(
             value: _selectedOrderType,
             style: TextStyle(
@@ -3029,8 +3050,9 @@ class _PosScreenState extends State<PosScreen>
                         _selectedTableId = val?.id;
                       });
                       if (val != null) {
-                        final activeOrderId =
-                            await _findActiveOrderIdForTable(val.id!);
+                        final activeOrderId = await _findActiveOrderIdForTable(
+                          val.id!,
+                        );
                         if (activeOrderId != null) {
                           await _reopenOrder(activeOrderId);
                         } else {
@@ -3216,7 +3238,10 @@ class _PosScreenState extends State<PosScreen>
 
         // Billing Details
         Padding(
-          padding: EdgeInsets.symmetric(horizontal: 16, vertical: compact ? 4 : 10),
+          padding: EdgeInsets.symmetric(
+            horizontal: 16,
+            vertical: compact ? 4 : 10,
+          ),
           child: Column(
             children: [
               _buildBillRow('Subtotal', '₹${subtotal.toStringAsFixed(2)}'),
@@ -3253,16 +3278,27 @@ class _PosScreenState extends State<PosScreen>
 
               DropdownButtonFormField<String>(
                 value: _selectedPaymentType,
-                items: (_backendOrderTotal != null
-                        ? ['Cash', 'UPI', 'Card']
-                        : ['Cash', 'UPI', 'Card', 'Net Banking', 'Wallet', 'Split'])
-                    .map(
-                      (type) => DropdownMenuItem(
-                        value: type,
-                        child: Text(type, style: const TextStyle(fontSize: 13)),
-                      ),
-                    )
-                    .toList(),
+                items:
+                    (_backendOrderTotal != null
+                            ? ['Cash', 'UPI', 'Card']
+                            : [
+                                'Cash',
+                                'UPI',
+                                'Card',
+                                'Net Banking',
+                                'Wallet',
+                                'Split',
+                              ])
+                        .map(
+                          (type) => DropdownMenuItem(
+                            value: type,
+                            child: Text(
+                              type,
+                              style: const TextStyle(fontSize: 13),
+                            ),
+                          ),
+                        )
+                        .toList(),
                 onChanged: (val) => setState(() => _selectedPaymentType = val!),
                 style: TextStyle(
                   fontSize: 13,
@@ -3330,32 +3366,34 @@ class _PosScreenState extends State<PosScreen>
                 children: [
                   if (_backendOrderTotal == null) ...[
                     Expanded(
-                    child: ElevatedButton.icon(
-                      icon: const Icon(Icons.save_outlined, size: 16),
-                      label: const Text(
-                        'SAVE DRAFT',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.bold,
+                      child: ElevatedButton.icon(
+                        icon: const Icon(Icons.save_outlined, size: 16),
+                        label: const Text(
+                          'SAVE DRAFT',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
+                          ),
                         ),
-                      ),
-                      onPressed: () => _holdOrder(
-                        _customerNameController.text,
-                        _customerPhoneController.text,
-                      ),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: isDark
-                            ? Colors.grey.shade800
-                            : Colors.grey.shade200,
-                        foregroundColor: isDark ? Colors.white : Colors.black87,
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(8),
+                        onPressed: () => _holdOrder(
+                          _customerNameController.text,
+                          _customerPhoneController.text,
+                        ),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: isDark
+                              ? Colors.grey.shade800
+                              : Colors.grey.shade200,
+                          foregroundColor: isDark
+                              ? Colors.white
+                              : Colors.black87,
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(8),
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 8),
+                    const SizedBox(width: 8),
                   ],
                   Expanded(
                     child: ElevatedButton.icon(
@@ -3432,7 +3470,9 @@ class _PosScreenState extends State<PosScreen>
               ),
               TextField(
                 controller: remarkController,
-                decoration: const InputDecoration(labelText: 'Discount remark *'),
+                decoration: const InputDecoration(
+                  labelText: 'Discount remark *',
+                ),
               ),
               TextField(
                 controller: managerUsernameController,
@@ -3467,7 +3507,8 @@ class _PosScreenState extends State<PosScreen>
                   _discountAmount = amount;
                   _discountType = type;
                   _discountRemark = remarkController.text.trim();
-                  _discountManagerUsername = managerUsernameController.text.trim();
+                  _discountManagerUsername = managerUsernameController.text
+                      .trim();
                   _discountManagerPin = managerPinController.text;
                 });
                 Navigator.pop(context);
@@ -3777,8 +3818,19 @@ class _PosScreenState extends State<PosScreen>
     final nameController = TextEditingController();
     final phoneController = TextEditingController();
     final notesController = TextEditingController();
-    DateTime selectedDate = DateTime.now();
-    TimeOfDay selectedTime = TimeOfDay.now();
+    const timezoneId = 'Asia/Kolkata';
+    final branchNow = BookingTimeRules.now(timezoneId);
+    final branchToday = BookingTimeRules.dateOnly(timezoneId, branchNow);
+    DateTime selectedDate = branchNow;
+    final initialSlots = BookingTimeRules.availableSlots(
+      timezoneId: timezoneId,
+      date: selectedDate,
+      branchHours: const [],
+      now: branchNow,
+    );
+    TimeOfDay selectedTime = initialSlots.isEmpty
+        ? TimeOfDay.fromDateTime(branchNow)
+        : initialSlots.first;
 
     showDialog(
       context: context,
@@ -3803,21 +3855,33 @@ class _PosScreenState extends State<PosScreen>
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Text(
-                      'Date: ${selectedDate.toLocal().toString().split(' ')[0]}',
+                      'Date: ${DateFormat('yyyy-MM-dd').format(selectedDate)}',
                     ),
                     TextButton(
                       onPressed: () async {
                         final DateTime? picked = await showDatePicker(
                           context: context,
                           initialDate: selectedDate,
-                          firstDate: DateTime.now(),
-                          lastDate: DateTime.now().add(
-                            const Duration(days: 30),
-                          ),
+                          firstDate: branchToday,
+                          lastDate: DateTime(2100, 12, 31),
                         );
                         if (picked != null && picked != selectedDate) {
                           setState(() {
                             selectedDate = picked;
+                            final slots = BookingTimeRules.availableSlots(
+                              timezoneId: timezoneId,
+                              date: selectedDate,
+                              branchHours: const [],
+                            );
+                            if (!slots.any(
+                                  (slot) => BookingTimeRules.isSameTime(
+                                    slot,
+                                    selectedTime,
+                                  ),
+                                ) &&
+                                slots.isNotEmpty) {
+                              selectedTime = slots.first;
+                            }
                           });
                         }
                       },
@@ -3831,9 +3895,35 @@ class _PosScreenState extends State<PosScreen>
                     Text('Time: ${selectedTime.format(context)}'),
                     TextButton(
                       onPressed: () async {
-                        final TimeOfDay? picked = await showTimePicker(
+                        final slots = BookingTimeRules.availableSlots(
+                          timezoneId: timezoneId,
+                          date: selectedDate,
+                          branchHours: const [],
+                        );
+                        if (slots.isEmpty) {
+                          ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+                            const SnackBar(
+                              content: Text(
+                                'No future booking times are available for this date.',
+                              ),
+                            ),
+                          );
+                          return;
+                        }
+                        final TimeOfDay? picked = await showDialog<TimeOfDay>(
                           context: context,
-                          initialTime: selectedTime,
+                          builder: (context) => SimpleDialog(
+                            title: const Text('Select time'),
+                            children: slots
+                                .map(
+                                  (slot) => SimpleDialogOption(
+                                    onPressed: () =>
+                                        Navigator.pop(context, slot),
+                                    child: Text(slot.format(context)),
+                                  ),
+                                )
+                                .toList(),
+                          ),
                         );
                         if (picked != null && picked != selectedTime) {
                           setState(() {
@@ -3861,14 +3951,46 @@ class _PosScreenState extends State<PosScreen>
               onPressed: () async {
                 if (nameController.text.isNotEmpty &&
                     _selectedTableId != null) {
+                  final bookingStart = BookingTimeRules.at(
+                    timezoneId,
+                    selectedDate,
+                    selectedTime,
+                  );
+                  final now = BookingTimeRules.now(timezoneId);
+                  if (!bookingStart.isAfter(now)) {
+                    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+                      const SnackBar(
+                        content: Text(
+                          'You cannot book a table for a past date or time. Please select a future date and time.',
+                        ),
+                        backgroundColor: Colors.red,
+                      ),
+                    );
+                    return;
+                  }
+                  final availableSlots = BookingTimeRules.availableSlots(
+                    timezoneId: timezoneId,
+                    date: selectedDate,
+                    branchHours: const [],
+                    now: now,
+                  );
+                  if (!availableSlots.any(
+                    (slot) => BookingTimeRules.isSameTime(slot, selectedTime),
+                  )) {
+                    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+                      const SnackBar(
+                        content: Text(
+                          'Please select an available booking time.',
+                        ),
+                        backgroundColor: Colors.red,
+                      ),
+                    );
+                    return;
+                  }
                   final db = await DatabaseHelper.instance.database;
-                  final bookingTime = DateTime(
-                    selectedDate.year,
-                    selectedDate.month,
-                    selectedDate.day,
-                    selectedTime.hour,
-                    selectedTime.minute,
-                  ).toIso8601String();
+                  final bookingTime = BookingTimeRules.toIso8601String(
+                    bookingStart,
+                  );
 
                   await db.insert('bookings', {
                     'table_id': _selectedTableId,
@@ -4121,7 +4243,3 @@ class _VideoOverlayState extends State<_VideoOverlay> {
     );
   }
 }
-
-
-
-

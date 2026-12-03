@@ -11,6 +11,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 
 import java.util.List;
 import java.util.Optional;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.data.jpa.repository.Lock;
@@ -30,6 +31,7 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
     Optional<Order> findByTenantIdAndIdempotencyKey(Long tenantId, String idempotencyKey);
 
     List<Order> findByRestaurant_IdOrderByOrderTimeDesc(Long restaurantId);
+    List<Order> findByRestaurant_IdOrderByOrderTimeDesc(Long restaurantId, Pageable pageable);
 
     List<Order> findByStatusIgnoreCaseOrderByOrderTimeDesc(String status);
 

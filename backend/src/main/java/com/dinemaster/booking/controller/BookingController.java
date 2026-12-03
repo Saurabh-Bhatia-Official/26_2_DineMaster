@@ -21,12 +21,18 @@ import org.springframework.security.core.Authentication;
 import com.dinemaster.security.BranchScopeService;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
 
 @RestController
 @RequestMapping("/api/v1/reservations")
 public class BookingController {
+    private static final String PAST_BOOKING_MESSAGE =
+            "You cannot book a table for a past date or time. Please select a future date and time.";
+
     private final BookingRepository bookingRepository;
     private final RestaurantRepository restaurantRepository;
     private final DiningTableRepository tableRepository;
@@ -58,6 +64,7 @@ public class BookingController {
         Values values = resolve(request).orElse(null);
         if (values == null)
             return ResponseEntity.badRequest().body(Map.of("error", "Invalid restaurant, table, or customer"));
+        requireFutureBooking(request.bookingTime(), values.restaurant());
         Booking booking = new Booking();
         copy(request, booking, values.restaurant(), values.table(), values.customer());
         return ResponseEntity.status(HttpStatus.CREATED).body(bookingRepository.save(booking));
@@ -69,10 +76,13 @@ public class BookingController {
     public ResponseEntity<?> update(@PathVariable Long id, @Valid @RequestBody BookingRequest request,
             Authentication authentication) {
         branchScope.requireBranch(authentication, request.restaurantId());
-        return bookingRepository.findById(id).flatMap(existing -> resolve(request).map(values -> {
-            copy(request, existing, values.restaurant(), values.table(), values.customer());
-            return (ResponseEntity<?>) ResponseEntity.ok(bookingRepository.save(existing));
-        })).orElseGet(() -> ResponseEntity.notFound().build());
+        Booking existing = bookingRepository.findById(id).orElse(null);
+        if (existing == null) return ResponseEntity.notFound().build();
+        Values values = resolve(request).orElse(null);
+        if (values == null) return ResponseEntity.notFound().build();
+        requireFutureBooking(request.bookingTime(), values.restaurant());
+        copy(request, existing, values.restaurant(), values.table(), values.customer());
+        return ResponseEntity.ok(bookingRepository.save(existing));
     }
 
     @PatchMapping("/{id}/status")
@@ -123,6 +133,13 @@ public class BookingController {
         booking.setBookingTime(request.bookingTime());
         booking.setStatus(request.status() == null ? "Pending" : request.status());
         booking.setNotes(request.notes());
+    }
+
+    private static void requireFutureBooking(OffsetDateTime bookingTime, Restaurant restaurant) {
+        ZoneId restaurantZone = ZoneId.of(restaurant.getTimezone());
+        if (!bookingTime.isAfter(OffsetDateTime.now(restaurantZone))) {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, PAST_BOOKING_MESSAGE);
+        }
     }
 
     private record Values(Restaurant restaurant, DiningTable table, Customer customer) {

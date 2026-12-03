@@ -4,6 +4,8 @@ package com.dinemaster;
 import com.dinemaster.catalog.entity.Category;
 import com.dinemaster.catalog.entity.Product;
 import com.dinemaster.catalog.repository.ProductRepository;
+import com.dinemaster.booking.repository.BookingRepository;
+import com.dinemaster.diningtable.repository.DiningTableRepository;
 import com.dinemaster.orders.controller.OrderController;
 import com.dinemaster.orders.entity.Order;
 import com.dinemaster.orders.entity.OrderItem;
@@ -26,6 +28,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.math.BigDecimal;
+import java.time.OffsetDateTime;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -48,6 +51,12 @@ class OrderControllerTest {
         private OrderItemRepository orderItemRepository;
 
         @Autowired
+        private BookingRepository bookingRepository;
+
+        @Autowired
+        private DiningTableRepository diningTableRepository;
+
+        @Autowired
         private ProductRepository productRepository;
 
         @Autowired
@@ -67,8 +76,10 @@ class OrderControllerTest {
 
         @BeforeEach
         void setUp() {
+                bookingRepository.deleteAllInBatch();
                 orderItemRepository.deleteAllInBatch();
                 orderRepository.deleteAllInBatch();
+                diningTableRepository.deleteAllInBatch();
                 productRepository.deleteAllInBatch();
                 restaurantRepository.deleteAllInBatch();
                 userRepository.deleteAllInBatch();
@@ -144,6 +155,43 @@ class OrderControllerTest {
                                 .andExpect(status().isOk())
                                 .andExpect(jsonPath("$[0].product_name").value("Test Pasta"))
                                 .andExpect(jsonPath("$[0].quantity").value(2));
+        }
+
+        @Test
+        @WithMockUser(username = "order-owner", authorities = {"order:view"})
+        void orderListLimitIsAppliedByTheBackend() throws Exception {
+                Order newerOrder = new Order();
+                newerOrder.setOrderNo("ORDER-TEST-2");
+                newerOrder.setRestaurant(restaurantRepository.findById(restaurantId).orElseThrow());
+                newerOrder.setStatus("Received");
+                newerOrder.setType("Dine In");
+                newerOrder.setOrderTime(OffsetDateTime.now().plusMinutes(1));
+                newerOrder.setTotalAmount(new BigDecimal("10.00"));
+                newerOrder.setDiscountAmount(BigDecimal.ZERO);
+                Order savedNewerOrder = orderRepository.saveAndFlush(newerOrder);
+
+                mockMvc.perform(get("/api/v1/orders")
+                                .param("restaurantId", restaurantId.toString())
+                                .param("limit", "1")
+                                .accept(MediaType.APPLICATION_JSON))
+                                .andExpect(status().isOk())
+                                .andExpect(jsonPath("$.length()").value(1))
+                                .andExpect(jsonPath("$[0].id").value(savedNewerOrder.getId()));
+
+                mockMvc.perform(get("/api/v1/orders")
+                                .param("restaurantId", restaurantId.toString())
+                                .accept(MediaType.APPLICATION_JSON))
+                                .andExpect(status().isOk())
+                                .andExpect(jsonPath("$.length()").value(2));
+        }
+
+        @Test
+        @WithMockUser(username = "order-owner", authorities = {"order:view"})
+        void orderListLimitMustBeWithinSupportedRange() throws Exception {
+                mockMvc.perform(get("/api/v1/orders")
+                                .param("restaurantId", restaurantId.toString())
+                                .param("limit", "0"))
+                                .andExpect(status().isBadRequest());
         }
 
         @Test

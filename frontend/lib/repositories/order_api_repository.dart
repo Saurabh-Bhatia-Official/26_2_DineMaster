@@ -30,24 +30,28 @@ class OrderApiRepository {
     String? notes,
     int? guestCount,
   }) async {
-    final response = await _apiClient.postJson('/api/v1/orders', {
-      'restaurantId': restaurantId,
-      if (tableId != null) 'tableId': tableId,
-      if (customerId != null) 'customerId': customerId,
-      if (waiterId != null) 'waiterId': waiterId,
-      if (type != null) 'type': type,
-      if (notes != null) 'notes': notes,
-      if (guestCount != null) 'guestCount': guestCount,
-      'items': items
-          .map(
-            (item) => {
-              'productId': item.productId,
-              'quantity': item.quantity,
-              if (item.notes != null) 'notes': item.notes,
-            },
-          )
-          .toList(),
-    }, headers: {'Idempotency-Key': idempotencyKey});
+    final response = await _apiClient.postJson(
+      '/api/v1/orders',
+      {
+        'restaurantId': restaurantId,
+        if (tableId != null) 'tableId': tableId,
+        if (customerId != null) 'customerId': customerId,
+        if (waiterId != null) 'waiterId': waiterId,
+        if (type != null) 'type': type,
+        if (notes != null) 'notes': notes,
+        if (guestCount != null) 'guestCount': guestCount,
+        'items': items
+            .map(
+              (item) => {
+                'productId': item.productId,
+                'quantity': item.quantity,
+                if (item.notes != null) 'notes': item.notes,
+              },
+            )
+            .toList(),
+      },
+      headers: {'Idempotency-Key': idempotencyKey},
+    );
     final data = Map<String, dynamic>.from(response as Map);
     // CartResponse calls this orderId; normalize it for OrderModel.
     data['id'] ??= data['orderId'];
@@ -66,9 +70,9 @@ class OrderApiRepository {
     return OrderModel.fromMap(Map<String, dynamic>.from(response as Map));
   }
 
-  Future<List<OrderModel>> getOrders(int restaurantId) async {
+  Future<List<OrderModel>> getOrders(int restaurantId, {int? limit}) async {
     final response = await _apiClient.getJson(
-      '/api/v1/orders?restaurantId=$restaurantId',
+      '/api/v1/orders?restaurantId=$restaurantId${limit == null ? '' : '&limit=$limit'}',
     );
     return _parseOrders(response);
   }
@@ -81,11 +85,13 @@ class OrderApiRepository {
       '/api/v1/orders/$orderId/rounds',
       {
         'items': items
-            .map((item) => {
-                  'productId': item.productId,
-                  'quantity': item.quantity,
-                  if (item.notes != null) 'notes': item.notes,
-                })
+            .map(
+              (item) => {
+                'productId': item.productId,
+                'quantity': item.quantity,
+                if (item.notes != null) 'notes': item.notes,
+              },
+            )
             .toList(),
       },
     );
@@ -103,18 +109,16 @@ class OrderApiRepository {
     String? managerUsername,
     String? managerPin,
   }) async {
-    await _apiClient.postJson(
-      '/api/v1/orders/$orderId/discount',
-      {
-        'type': type.toUpperCase() == 'PERCENTAGE' ? 'PERCENT' : type.toUpperCase(),
-        'value': value,
-        'remark': remark,
-        if (managerUsername != null && managerUsername.isNotEmpty)
-          'managerUsername': managerUsername,
-        if (managerPin != null && managerPin.isNotEmpty)
-          'managerPin': managerPin,
-      },
-    );
+    await _apiClient.postJson('/api/v1/orders/$orderId/discount', {
+      'type': type.toUpperCase() == 'PERCENTAGE'
+          ? 'PERCENT'
+          : type.toUpperCase(),
+      'value': value,
+      'remark': remark,
+      if (managerUsername != null && managerUsername.isNotEmpty)
+        'managerUsername': managerUsername,
+      if (managerPin != null && managerPin.isNotEmpty) 'managerPin': managerPin,
+    });
   }
 
   Future<OrderModel> getOrder(int id) async {
@@ -211,7 +215,8 @@ class OrderApiRepository {
               final value = Map<String, dynamic>.from(rawItem as Map);
               return {
                 ...value,
-                'product_name': value['itemName'] ?? value['productName'] ?? 'Item',
+                'product_name':
+                    value['itemName'] ?? value['productName'] ?? 'Item',
                 'prep_time': 5,
                 'cook_time': 10,
               };
