@@ -4,10 +4,11 @@ import 'package:sqflite/sqflite.dart';
 
 import '../platform/io.dart';
 
-/// Additive local schema foundation for M28 Phase 2.
+/// Additive local schema and development outbox foundation for M28.
 ///
 /// This migration preserves all integer primary and foreign keys. It creates
-/// UUID sidecars and metadata only; it does not create an outbox or run sync.
+/// UUID sidecars, records order/KOT changes transactionally, and does not
+/// enable network synchronization by itself.
 class M28SqliteMigration {
   M28SqliteMigration._();
 
@@ -93,7 +94,7 @@ class M28SqliteMigration {
     await db.execute('''
       CREATE TABLE IF NOT EXISTS sync_outbox (
         change_id TEXT PRIMARY KEY,
-        entity_type TEXT NOT NULL CHECK (entity_type IN ('orders','order_items')),
+        entity_type TEXT NOT NULL CHECK (entity_type IN ('orders','order_items','kot')),
         entity_sync_id TEXT NOT NULL,
         operation TEXT NOT NULL CHECK (operation IN ('UPSERT','DELETE')),
         tenant_sync_id TEXT,
@@ -114,6 +115,7 @@ class M28SqliteMigration {
       CREATE INDEX IF NOT EXISTS ix_sync_outbox_ready
       ON sync_outbox(status, next_attempt_at, created_at)
     ''');
+    await _upgradeOutboxEntityTypes(db);
     await db.execute('''
       CREATE TABLE IF NOT EXISTS sync_identity_map (
         entity_type TEXT NOT NULL,
@@ -282,7 +284,7 @@ class M28SqliteMigration {
         "BEGIN SELECT RAISE(ABORT, 'sync_id is immutable'); END",
       );
       await _createInsertIdentityTrigger(db, table);
-      if (table == 'orders' || table == 'order_items') {
+      if (table == 'orders' || table == 'order_items' || table == 'kot') {
         await _createOutboxUpdateTrigger(db, table);
       }
       if (_mutableTables.contains(table)) {
@@ -394,9 +396,11 @@ class M28SqliteMigration {
     DatabaseExecutor db,
     String table,
   ) async {
-    final watchedColumns = table == 'orders'
-        ? "total_amount, status, type, order_time, notes, restaurant_id, table_id, customer_id, waiter_id, discount_amount, customer_name, customer_phone, guest_count"
-        : "order_id, product_id, quantity, price, notes, status, kot_id";
+    final watchedColumns = switch (table) {
+      'orders' => "total_amount, status, type, order_time, notes, restaurant_id, table_id, customer_id, waiter_id, discount_amount, customer_name, customer_phone, guest_count",
+      'order_items' => "order_id, product_id, quantity, price, notes, status, kot_id",
+      _ => "order_id, kot_number, status, started_cooking_at, ready_at, served_at, delay_reason, chef_name, priority, estimated_time",
+    };
     await db.execute('''
       CREATE TRIGGER IF NOT EXISTS "trg_m28_${table}_outbox_update"
       AFTER UPDATE ON "$table"
@@ -408,16 +412,18 @@ class M28SqliteMigration {
   }
 
   static String _outboxInsertSql(String table, String row, String operation) {
-    if (table != 'orders' && table != 'order_items') return '';
+    if (table != 'orders' && table != 'order_items' && table != 'kot') return '';
     final entitySyncId = "(SELECT sync_id FROM $table WHERE id = $row.id)";
     final branchId = table == 'orders'
         ? '$row.restaurant_id'
         : '(SELECT restaurant_id FROM orders WHERE id = $row.order_id)';
     final branchSyncId =
         "(SELECT sync_id FROM restaurants WHERE id = $branchId)";
-    final payload = table == 'orders'
-        ? "json_object('sync_id',$entitySyncId,'local_id',$row.id,'restaurant_local_id',$row.restaurant_id,'table_local_id',$row.table_id,'customer_local_id',$row.customer_id,'waiter_local_id',$row.waiter_id,'total_amount',$row.total_amount,'status',$row.status,'type',$row.type,'order_time',$row.order_time,'notes',$row.notes,'discount_amount',$row.discount_amount,'customer_name',$row.customer_name,'customer_phone',$row.customer_phone,'guest_count',$row.guest_count,'version',$row.version,'updated_at',$row.updated_at)"
-        : "json_object('sync_id',$entitySyncId,'local_id',$row.id,'order_sync_id',(SELECT sync_id FROM orders WHERE id=$row.order_id),'order_local_id',$row.order_id,'product_sync_id',(SELECT sync_id FROM products WHERE id=$row.product_id),'product_local_id',$row.product_id,'product_version',(SELECT version FROM products WHERE id=$row.product_id),'quantity',$row.quantity,'price',$row.price,'notes',$row.notes,'status',$row.status,'kot_id',$row.kot_id,'version',$row.version)";
+    final payload = switch (table) {
+      'orders' => "json_object('sync_id',$entitySyncId,'local_id',$row.id,'restaurant_local_id',$row.restaurant_id,'table_local_id',$row.table_id,'table_sync_id',(SELECT sync_id FROM tables WHERE id=$row.table_id),'customer_local_id',$row.customer_id,'waiter_local_id',$row.waiter_id,'total_amount',$row.total_amount,'status',$row.status,'type',$row.type,'order_time',$row.order_time,'notes',$row.notes,'discount_amount',$row.discount_amount,'customer_name',$row.customer_name,'customer_phone',$row.customer_phone,'guest_count',$row.guest_count,'version',$row.version,'updated_at',$row.updated_at)",
+      'order_items' => "json_object('sync_id',$entitySyncId,'local_id',$row.id,'order_sync_id',(SELECT sync_id FROM orders WHERE id=$row.order_id),'order_local_id',$row.order_id,'product_sync_id',(SELECT sync_id FROM products WHERE id=$row.product_id),'product_local_id',$row.product_id,'product_version',(SELECT version FROM products WHERE id=$row.product_id),'quantity',$row.quantity,'price',$row.price,'notes',$row.notes,'status',$row.status,'kot_sync_id',(SELECT sync_id FROM kot WHERE id=$row.kot_id),'version',$row.version)",
+      _ => "json_object('sync_id',$entitySyncId,'local_id',$row.id,'order_sync_id',(SELECT sync_id FROM orders WHERE id=$row.order_id),'kot_number',$row.kot_number,'status',$row.status,'created_at',$row.created_at,'started_cooking_at',$row.started_cooking_at,'ready_at',$row.ready_at,'served_at',$row.served_at,'delay_reason',$row.delay_reason,'chef_name',$row.chef_name,'priority',$row.priority,'estimated_time',$row.estimated_time,'version',$row.version)",
+    };
     final uuid =
         "lower(hex(randomblob(4))) || '-' || lower(hex(randomblob(2))) || '-4' || substr(lower(hex(randomblob(2))), 2) || '-' || substr('89ab', (abs(random()) % 4) + 1, 1) || substr(lower(hex(randomblob(2))), 2) || '-' || lower(hex(randomblob(6)))";
     return '''
@@ -429,6 +435,45 @@ class M28SqliteMigration {
         strftime('%Y-%m-%dT%H:%M:%fZ','now'),strftime('%Y-%m-%dT%H:%M:%fZ','now')
       WHERE $entitySyncId IS NOT NULL;
     ''';
+  }
+
+  static Future<void> _upgradeOutboxEntityTypes(DatabaseExecutor db) async {
+    final rows = await db.rawQuery(
+      "SELECT sql FROM sqlite_master WHERE type='table' AND name='sync_outbox'",
+    );
+    if (rows.isEmpty) return;
+    final definition = rows.single['sql']?.toString() ?? '';
+    if (definition.contains("'kot'")) return;
+    await db.execute('DROP INDEX IF EXISTS ix_sync_outbox_ready');
+    await db.execute('ALTER TABLE sync_outbox RENAME TO sync_outbox_legacy');
+    await db.execute('''
+      CREATE TABLE sync_outbox (
+        change_id TEXT PRIMARY KEY,
+        entity_type TEXT NOT NULL CHECK (entity_type IN ('orders','order_items','kot')),
+        entity_sync_id TEXT NOT NULL,
+        operation TEXT NOT NULL CHECK (operation IN ('UPSERT','DELETE')),
+        tenant_sync_id TEXT,
+        branch_sync_id TEXT,
+        entity_version INTEGER NOT NULL,
+        payload_json TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'PENDING'
+          CHECK (status IN ('PENDING','IN_FLIGHT','RETRY','ACKED','CONFLICT')),
+        attempts INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+        in_flight_at TEXT,
+        next_attempt_at TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        last_error TEXT,
+        acknowledged_at TEXT
+      )
+    ''');
+    await db.execute('''
+      INSERT INTO sync_outbox SELECT * FROM sync_outbox_legacy
+    ''');
+    await db.execute('DROP TABLE sync_outbox_legacy');
+    await db.execute('''
+      CREATE INDEX ix_sync_outbox_ready
+      ON sync_outbox(status, next_attempt_at, created_at)
+    ''');
   }
 
   static Future<bool> _tableExists(DatabaseExecutor db, String table) async {

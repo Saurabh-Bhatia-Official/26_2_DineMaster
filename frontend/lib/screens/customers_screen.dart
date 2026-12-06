@@ -1,7 +1,10 @@
+import '../widgets/app_feedback.dart';
 import 'package:flutter/material.dart';
 import '../core/api/api_mode.dart';
 import '../core/database/database_helper.dart';
 import '../services/backend_api_client.dart';
+import '../services/dashboard_activity.dart';
+import '../widgets/app_loaders.dart';
 
 class CustomersScreen extends StatefulWidget {
   const CustomersScreen({super.key});
@@ -17,7 +20,14 @@ class _CustomersScreenState extends State<CustomersScreen> {
   @override
   void initState() {
     super.initState();
+    DashboardActivity.register('/dashboard/customers', _load);
     _load();
+  }
+
+  @override
+  void dispose() {
+    DashboardActivity.unregister('/dashboard/customers');
+    super.dispose();
   }
 
   Future<void> _load() async {
@@ -34,7 +44,7 @@ class _CustomersScreenState extends State<CustomersScreen> {
     } catch (e) {
       if (mounted) {
         setState(() => _loading = false);
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not load customers: $e')));
+        AppFeedback.showSnackBar(context, SnackBar(content: Text('Could not load customers: $e')));
       }
     }
   }
@@ -95,7 +105,7 @@ class _CustomersScreenState extends State<CustomersScreen> {
       }
       await _load();
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not save customer: $e')));
+      if (mounted) AppFeedback.showSnackBar(context, SnackBar(content: Text('Could not save customer: $e')));
     }
   }
 
@@ -108,7 +118,7 @@ class _CustomersScreenState extends State<CustomersScreen> {
       }
       await _load();
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not delete customer: $e')));
+      if (mounted) AppFeedback.showSnackBar(context, SnackBar(content: Text('Could not delete customer: $e')));
     }
   }
 
@@ -117,7 +127,7 @@ class _CustomersScreenState extends State<CustomersScreen> {
     return Scaffold(
       appBar: AppBar(title: const Text('Customers'), actions: [IconButton(onPressed: _load, icon: const Icon(Icons.refresh))]),
       body: _loading
-          ? const Center(child: CircularProgressIndicator())
+          ? const AppPageSkeleton(type: AppSkeletonType.list)
           : _customers.isEmpty
               ? const Center(child: Text('No customers yet'))
               : ListView.builder(

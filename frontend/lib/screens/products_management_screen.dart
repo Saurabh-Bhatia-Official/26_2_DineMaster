@@ -1,4 +1,5 @@
-﻿import 'dart:convert';
+import '../widgets/app_feedback.dart';
+import 'dart:convert';
 import 'package:dine_master/core/theme/app_colors.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
@@ -10,6 +11,8 @@ import '../services/backend_api_client.dart';
 import '../repositories/settings_repository.dart';
 import '../models/product_model.dart';
 import '../widgets/food_attributes_badge.dart';
+import '../services/dashboard_activity.dart';
+import '../widgets/app_loaders.dart';
 import 'recipe_management_screen.dart';
 
 class ProductsManagementScreen extends StatefulWidget {
@@ -30,8 +33,18 @@ class _ProductsManagementScreenState extends State<ProductsManagementScreen> {
   @override
   void initState() {
     super.initState();
+    DashboardActivity.register('/dashboard/products_manage', () {
+      _loadCategories();
+      _loadProducts();
+    });
     _loadCategories();
     _loadProducts();
+  }
+
+  @override
+  void dispose() {
+    DashboardActivity.unregister('/dashboard/products_manage');
+    super.dispose();
   }
 
   Future<void> _loadCategories() async {
@@ -124,7 +137,7 @@ class _ProductsManagementScreenState extends State<ProductsManagementScreen> {
       debugPrint('Could not load products: $e');
       if (!mounted) return;
       setState(() => _isLoading = false);
-      ScaffoldMessenger.of(context).showSnackBar(
+      AppFeedback.showSnackBar(context, 
         SnackBar(content: Text('Could not load products: $e')),
       );
     }
@@ -332,8 +345,8 @@ class _ProductsManagementScreenState extends State<ProductsManagementScreen> {
                                       controller: priceController,
                                       keyboardType: const TextInputType.numberWithOptions(decimal: true),
                                       decoration: const InputDecoration(
-                                        labelText: 'Price (â‚¹) *',
-                                        prefixText: 'â‚¹ ',
+                                        labelText: 'Price (₹) *',
+                                        prefixText: '₹ ',
                                         border: OutlineInputBorder(),
                                       ),
                                     ),
@@ -1221,7 +1234,7 @@ class _ProductsManagementScreenState extends State<ProductsManagementScreen> {
                       onPressed: () async {
                         final name = catController.text.trim();
                         if (name.isEmpty) {
-                          ScaffoldMessenger.of(context).showSnackBar(
+                          AppFeedback.showSnackBar(context, 
                             const SnackBar(
                               content: Text('Enter a category name first'),
                             ),
@@ -1245,13 +1258,13 @@ class _ProductsManagementScreenState extends State<ProductsManagementScreen> {
                           await _loadCategories();
                           if (context.mounted) {
                             setCatState(() {});
-                            ScaffoldMessenger.of(context).showSnackBar(
+                            AppFeedback.showSnackBar(context, 
                               SnackBar(content: Text('Category "$name" added')),
                             );
                           }
                         } catch (e) {
                           if (context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
+                            AppFeedback.showSnackBar(context, 
                               SnackBar(content: Text('Could not add category: $e')),
                             );
                           }
@@ -1292,7 +1305,7 @@ class _ProductsManagementScreenState extends State<ProductsManagementScreen> {
                         await _loadCategories();
                         setCatState(() {});
                       } catch (e) {
-                        if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not reorder categories: $e')));
+                        if (context.mounted) AppFeedback.showSnackBar(context, SnackBar(content: Text('Could not reorder categories: $e')));
                       }
                     },
                     itemBuilder: (context, index) {
@@ -1317,7 +1330,7 @@ class _ProductsManagementScreenState extends State<ProductsManagementScreen> {
                                   await _loadCategories();
                                   setCatState(() {});
                                 } catch (e) {
-                                  if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not update category status: $e')));
+                                  if (context.mounted) AppFeedback.showSnackBar(context, SnackBar(content: Text('Could not update category status: $e')));
                                 }
                               },
                             ),
@@ -1353,7 +1366,7 @@ class _ProductsManagementScreenState extends State<ProductsManagementScreen> {
                                   await _loadProducts();
                                   setCatState(() {});
                                 } catch (e) {
-                                  if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not update category: $e')));
+                                  if (context.mounted) AppFeedback.showSnackBar(context, SnackBar(content: Text('Could not update category: $e')));
                                 }
                               },
                             ),
@@ -1373,7 +1386,7 @@ class _ProductsManagementScreenState extends State<ProductsManagementScreen> {
                                   await _loadProducts();
                                   setCatState(() {});
                                 } catch (e) {
-                                  if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not delete category: $e')));
+                                  if (context.mounted) AppFeedback.showSnackBar(context, SnackBar(content: Text('Could not delete category: $e')));
                                 }
                               },
                             ),
@@ -1461,13 +1474,13 @@ class _ProductsManagementScreenState extends State<ProductsManagementScreen> {
                     );
                     if (dialogContext.mounted) Navigator.pop(dialogContext);
                     if (mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
+                      AppFeedback.showSnackBar(context, 
                       const SnackBar(content: Text('Branch menu availability saved')),
                     );
                     }
                   } catch (e) {
                     if (dialogContext.mounted) {
-                      ScaffoldMessenger.of(dialogContext).showSnackBar(
+                      AppFeedback.showSnackBar(dialogContext, 
                       SnackBar(content: Text('Could not save branch availability: $e')),
                     );
                     }
@@ -1481,7 +1494,7 @@ class _ProductsManagementScreenState extends State<ProductsManagementScreen> {
       );
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
+        AppFeedback.showSnackBar(context, 
         SnackBar(content: Text('Could not load branch availability: $e')),
       );
       }
@@ -1520,12 +1533,12 @@ class _ProductsManagementScreenState extends State<ProductsManagementScreen> {
                 await _loadProducts();
 
                 if (!mounted) return;
-                ScaffoldMessenger.of(context).showSnackBar(
+                AppFeedback.showSnackBar(context, 
                   SnackBar(content: Text('"$name" deleted successfully')),
                 );
               } catch (e) {
                 if (!mounted) return;
-                ScaffoldMessenger.of(context).showSnackBar(
+                AppFeedback.showSnackBar(context, 
                   SnackBar(content: Text('Could not delete "$name": $e')),
                 );
               }
@@ -1562,7 +1575,7 @@ class _ProductsManagementScreenState extends State<ProductsManagementScreen> {
 
       if (!mounted) return;
 
-      ScaffoldMessenger.of(context).showSnackBar(
+      AppFeedback.showSnackBar(context, 
         SnackBar(
           content: Text(
             newStatus
@@ -1576,7 +1589,7 @@ class _ProductsManagementScreenState extends State<ProductsManagementScreen> {
       await _loadProducts();
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
+      AppFeedback.showSnackBar(context, 
         SnackBar(content: Text('Could not update availability: $e')),
       );
     }
@@ -1631,7 +1644,7 @@ class _ProductsManagementScreenState extends State<ProductsManagementScreen> {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Text(
-                    'â‚¹${product.price.toStringAsFixed(2)}',
+                    '₹${product.price.toStringAsFixed(2)}',
                     style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: AppColors.primary),
                   ),
                   Container(
@@ -1903,7 +1916,7 @@ class _ProductsManagementScreenState extends State<ProductsManagementScreen> {
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
                             Text(
-                              'â‚¹${product.price.toStringAsFixed(2)}',
+                              '₹${product.price.toStringAsFixed(2)}',
                               style: const TextStyle(
                                 color: AppColors.primary,
                                 fontWeight: FontWeight.bold,
@@ -2038,7 +2051,7 @@ class _ProductsManagementScreenState extends State<ProductsManagementScreen> {
           // Product List
           Expanded(
             child: _isLoading
-                ? const Center(child: CircularProgressIndicator())
+                ? const AppPageSkeleton(type: AppSkeletonType.grid)
                 : filtered.isEmpty
                     ? Center(
                         child: Column(

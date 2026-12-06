@@ -11,7 +11,7 @@
 - `POST /api/order` returns `426 GUEST_CAPABILITY_REQUIRED` until scoped guest authorization and a domain handler exist.
 - The Shelf LAN API still exposes only `GET /api/edge/v1/capabilities`; authenticated LAN domain operations are unavailable. This is separate from the cloud sync API.
 - Port 8083 is not bound. Authenticated WSS is not implemented.
-- The cloud sync MVP supports pushing `orders` and `order_items` and pulling the menu only. It does not sync payments, KOT, tables, inventory, reservations, customers, or staff.
+- The development sync path pushes `orders`, `order_items`, and KOT records/statuses, updates table occupancy for supported order states, and pulls the menu. Table release after settlement is deferred with payments. It does not sync payments, inventory, reservations, customers, staff, deletions, or conflict resolutions. Backend compilation passed; end-to-end behavior is not verified.
 - Signed offline user grants, cold-start offline authorization, host rebind/revocation, and epoch recovery are not implemented. Keep the app session active during an internet outage; a supported secure offline sign-in after logout or app restart is not available yet.
 - Native branch selection bootstraps the selected cloud branch into local SQLite and enrolls this computer as its Edge sync host. This requires `EDGE_CONTROL_PLANE_ENABLED=true`, `M28_SYNC_ENABLED=true`, valid Edge JWT signing keys, and Flyway V34-V37 applied on the isolated development database. Enrollment and sync remain disabled by default in `application.yml`.
 - Do not expose this prototype to another device, even on a private LAN.

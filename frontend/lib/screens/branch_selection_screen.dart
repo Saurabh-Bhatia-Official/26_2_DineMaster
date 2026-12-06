@@ -1,3 +1,4 @@
+import '../widgets/app_feedback.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'package:go_router/go_router.dart';
@@ -8,6 +9,7 @@ import '../core/database/database_helper.dart';
 import '../repositories/restaurant_repository.dart';
 import '../services/edge_host_credentials.dart';
 import '../services/edge_host_provisioning.dart';
+import '../widgets/app_loaders.dart';
 
 const _orange = Color(0xFFE56A2F);
 const _ink = Color(0xFF202326);
@@ -178,9 +180,10 @@ class _BranchSelectionScreenState extends State<BranchSelectionScreen> {
   }
 
   void _showMessage(String message) {
-    ScaffoldMessenger.of(
+    AppFeedback.showSnackBar(
       context,
-    ).showSnackBar(SnackBar(content: Text(message)));
+      SnackBar(content: Text(message)),
+    );
   }
 
   @override
@@ -477,9 +480,7 @@ class _BranchSelectionScreenState extends State<BranchSelectionScreen> {
     if (_isLoading) {
       return const SizedBox(
         height: 280,
-        child: Center(
-          child: CircularProgressIndicator(color: _orange, strokeWidth: 2.5),
-        ),
+        child: Center(child: AppDotsLoader(size: 9, color: _orange)),
       );
     }
 
@@ -708,9 +709,9 @@ class _BranchSelectionScreenState extends State<BranchSelectionScreen> {
                                         height: 38,
                                         child: Padding(
                                           padding: EdgeInsets.all(8),
-                                          child: CircularProgressIndicator(
+                                          child: AppDotsLoader(
+                                            size: 5,
                                             color: _orange,
-                                            strokeWidth: 2.2,
                                           ),
                                         ),
                                       )

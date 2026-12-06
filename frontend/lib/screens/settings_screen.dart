@@ -1,3 +1,4 @@
+import '../widgets/app_feedback.dart';
 import 'package:flutter/material.dart';
 import 'package:dine_master/core/theme/app_colors.dart';
 import '../core/platform/io.dart';
@@ -163,7 +164,7 @@ class SettingsScreen extends StatelessWidget {
         showChef = remote['show_chef_assignment'] as bool? ?? showChef;
       } catch (error) {
         if (context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
+          AppFeedback.showSnackBar(context, 
             SnackBar(content: Text('Could not load settings: $error')),
           );
         }
@@ -198,7 +199,7 @@ class SettingsScreen extends StatelessWidget {
                         );
                       } catch (error) {
                         if (context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
+                          AppFeedback.showSnackBar(context, 
                             SnackBar(content: Text('Could not save setting: $error')),
                           );
                         }
@@ -225,7 +226,7 @@ class SettingsScreen extends StatelessWidget {
                         );
                       } catch (error) {
                         if (context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
+                          AppFeedback.showSnackBar(context, 
                             SnackBar(content: Text('Could not save setting: $error')),
                           );
                         }
@@ -320,7 +321,7 @@ class SettingsScreen extends StatelessWidget {
         rawScale = remote['gst_scale'] ?? rawScale;
       } catch (error) {
         if (context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
+          AppFeedback.showSnackBar(context, 
             SnackBar(content: Text('Could not load settings: $error')),
           );
         }
@@ -456,7 +457,7 @@ class SettingsScreen extends StatelessWidget {
                         );
                       } catch (error) {
                         if (context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
+                          AppFeedback.showSnackBar(context, 
                             SnackBar(content: Text('Could not save GST settings: $error')),
                           );
                         }
@@ -885,7 +886,7 @@ class SettingsScreen extends StatelessWidget {
                     var enteredUrl = backendApiController.text.trim();
                     if (ApiConfig.isProduction && ApiConfig.isLocalhost(enteredUrl)) {
                       if (context.mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
+                        AppFeedback.showSnackBar(context, 
                           const SnackBar(
                             content: Text(
                               'Localhost URLs are not allowed in production. Using API_BASE_URL from the environment.',

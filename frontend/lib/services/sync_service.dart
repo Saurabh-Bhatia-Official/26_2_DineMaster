@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:logger/logger.dart';
+import 'dashboard_activity.dart';
 
 /// Local UI invalidation stream. Network notifications stay disabled until an
 /// authenticated WSS session and Edge grant validator are available.
@@ -28,6 +29,7 @@ class SyncService {
   }
 
   void broadcastEvent(String eventType, [Map<String, dynamic>? data]) {
+    DashboardActivity.markDataChanged();
     _syncController.add(
       jsonEncode({
         if (data != null) ...data,

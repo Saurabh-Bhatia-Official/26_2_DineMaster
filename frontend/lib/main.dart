@@ -73,16 +73,19 @@ GoRouter _buildRouter([String? initialLocation]) {
         path: '/branch_selection',
         builder: (context, state) => const BranchSelectionScreen(),
       ),
-      ShellRoute(
-        builder: (context, state, child) {
-          return DashboardScreen(child: child);
-        },
-        routes: [
-          GoRoute(
+      StatefulShellRoute.indexedStack(
+        builder: (context, state, navigationShell) => DashboardScreen(
+          child: navigationShell,
+        ),
+        branches: [
+          StatefulShellBranch(routes: [
+            GoRoute(
             path: '/dashboard',
             builder: (context, state) => const OverviewScreen(),
-          ),
-          GoRoute(
+            ),
+          ]),
+          StatefulShellBranch(routes: [
+            GoRoute(
             path: '/dashboard/pos',
             builder: (context, state) {
               final orderId = state.uri.queryParameters['orderId'];
@@ -93,28 +96,40 @@ GoRouter _buildRouter([String? initialLocation]) {
                 selectedTableId: tableId != null ? int.tryParse(tableId) : null,
               );
             },
-          ),
-          GoRoute(
+            ),
+          ]),
+          StatefulShellBranch(routes: [
+            GoRoute(
             path: '/dashboard/orders',
             builder: (context, state) => const OrdersHistoryScreen(),
-          ),
-          GoRoute(
+            ),
+          ]),
+          StatefulShellBranch(routes: [
+            GoRoute(
             path: '/dashboard/products_manage',
             builder: (context, state) => const ProductsManagementScreen(),
-          ),
-          GoRoute(
+            ),
+          ]),
+          StatefulShellBranch(routes: [
+            GoRoute(
             path: '/dashboard/accounts',
             builder: (context, state) => const AccountsScreen(),
-          ),
-          GoRoute(
+            ),
+          ]),
+          StatefulShellBranch(routes: [
+            GoRoute(
             path: '/dashboard/customers',
             builder: (context, state) => const CustomersScreen(),
-          ),
-          GoRoute(
+            ),
+          ]),
+          StatefulShellBranch(routes: [
+            GoRoute(
             path: '/dashboard/tables',
             builder: (context, state) => const TablesScreen(),
-          ),
-          GoRoute(
+            ),
+          ]),
+          StatefulShellBranch(routes: [
+            GoRoute(
             path: '/dashboard/waiter_order',
             builder: (context, state) {
               final tableId = state.uri.queryParameters['tableId'];
@@ -123,43 +138,62 @@ GoRouter _buildRouter([String? initialLocation]) {
                 selectedTableId: tableId != null ? int.tryParse(tableId) : null,
               );
             },
-          ),
-          GoRoute(
+            ),
+          ]),
+          StatefulShellBranch(routes: [
+            GoRoute(
             path: '/dashboard/kitchen',
             builder: (context, state) => const KitchenScreen(),
-          ),
-          GoRoute(
+            ),
+          ]),
+          StatefulShellBranch(routes: [
+            GoRoute(
             path: '/dashboard/live_tracking',
             builder: (context, state) => const LiveTrackingScreen(),
-          ),
-          GoRoute(
+            ),
+          ]),
+          StatefulShellBranch(routes: [
+            GoRoute(
             path: '/dashboard/inventory',
             builder: (context, state) => const InventoryScreen(),
-          ),
-          GoRoute(
+            ),
+          ]),
+          StatefulShellBranch(routes: [
+            GoRoute(
             path: '/dashboard/analytics',
             builder: (context, state) => const AnalyticsScreen(),
-          ),
-          GoRoute(
+            ),
+          ]),
+          StatefulShellBranch(routes: [
+            GoRoute(
             path: '/dashboard/settings',
             builder: (context, state) => const SettingsScreen(),
-          ),
-          GoRoute(
+            ),
+          ]),
+          StatefulShellBranch(routes: [
+            GoRoute(
             path: '/dashboard/user_management',
             builder: (context, state) => const UserManagementScreen(),
-          ),
-          GoRoute(
+            ),
+          ]),
+          StatefulShellBranch(routes: [
+            GoRoute(
             path: '/dashboard/menu_card',
             builder: (context, state) => const MenuCardScreen(),
-          ),
-          GoRoute(
+            ),
+          ]),
+          StatefulShellBranch(routes: [
+            GoRoute(
             path: '/dashboard/printer_settings',
             builder: (context, state) => const PrinterSettingsScreen(),
-          ),
-          GoRoute(
+            ),
+          ]),
+          StatefulShellBranch(routes: [
+            GoRoute(
             path: '/dashboard/restaurants',
             builder: (context, state) => const RestaurantsScreen(),
-          ),
+            ),
+          ]),
         ],
       ),
     ],
@@ -192,9 +226,41 @@ class _MyAppState extends State<MyApp> {
         return MaterialApp.router(
           title: 'Dine Master',
           debugShowCheckedModeBanner: false,
+          builder: (context, child) => LayoutBuilder(
+            builder: (context, constraints) {
+              const scale = .92;
+              final width = constraints.maxWidth;
+              final height = constraints.maxHeight;
+              if (!width.isFinite || !height.isFinite) {
+                return child ?? const SizedBox.shrink();
+              }
+              final virtualSize = Size(width / scale, height / scale);
+              return ClipRect(
+                child: OverflowBox(
+                  alignment: Alignment.topLeft,
+                  minWidth: virtualSize.width,
+                  maxWidth: virtualSize.width,
+                  minHeight: virtualSize.height,
+                  maxHeight: virtualSize.height,
+                  child: MediaQuery(
+                    data: MediaQuery.of(context).copyWith(size: virtualSize),
+                    child: Transform.scale(
+                      scale: scale,
+                      alignment: Alignment.topLeft,
+                      child: SizedBox.fromSize(
+                        size: virtualSize,
+                        child: child ?? const SizedBox.shrink(),
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
           themeMode: ThemeMode.light,
           theme: ThemeData(
             useMaterial3: true,
+            visualDensity: VisualDensity.compact,
             brightness: Brightness.light,
             primarySwatch: AppColors.primaryMaterialColor,
             colorScheme: ColorScheme.fromSeed(
@@ -209,37 +275,37 @@ class _MyAppState extends State<MyApp> {
             textTheme: const TextTheme(
               headlineMedium: TextStyle(
                 color: AppColors.ink,
-                fontSize: 26,
+                fontSize: 24,
                 height: 1.15,
                 fontWeight: FontWeight.w700,
                 letterSpacing: -.7,
               ),
               headlineSmall: TextStyle(
                 color: AppColors.ink,
-                fontSize: 21,
+                fontSize: 19,
                 height: 1.2,
                 fontWeight: FontWeight.w700,
                 letterSpacing: -.4,
               ),
               titleLarge: TextStyle(
                 color: AppColors.ink,
-                fontSize: 17,
+                fontSize: 16,
                 fontWeight: FontWeight.w700,
                 letterSpacing: -.2,
               ),
               titleMedium: TextStyle(
                 color: AppColors.ink,
-                fontSize: 14,
+                fontSize: 13,
                 fontWeight: FontWeight.w600,
               ),
-              bodyLarge: TextStyle(color: AppColors.ink, fontSize: 14),
+              bodyLarge: TextStyle(color: AppColors.ink, fontSize: 13),
               bodyMedium: TextStyle(
                 color: AppColors.muted,
-                fontSize: 13,
+                fontSize: 12,
                 height: 1.45,
               ),
               labelLarge: TextStyle(
-                fontSize: 13,
+                fontSize: 12,
                 fontWeight: FontWeight.w700,
                 letterSpacing: .1,
               ),
@@ -247,14 +313,14 @@ class _MyAppState extends State<MyApp> {
             appBarTheme: const AppBarTheme(
               elevation: 0,
               scrolledUnderElevation: 0,
-              toolbarHeight: 72,
+              toolbarHeight: 56,
               backgroundColor: Colors.white,
               surfaceTintColor: Colors.transparent,
               foregroundColor: AppColors.ink,
               iconTheme: IconThemeData(color: AppColors.ink),
               titleTextStyle: TextStyle(
                 color: AppColors.ink,
-                fontSize: 17,
+                fontSize: 16,
                 fontWeight: FontWeight.w700,
                 letterSpacing: -.25,
               ),
@@ -319,7 +385,7 @@ class _MyAppState extends State<MyApp> {
               fillColor: Colors.white,
               contentPadding: const EdgeInsets.symmetric(
                 horizontal: 14,
-                vertical: 15,
+                vertical: 12,
               ),
               hintStyle: const TextStyle(color: AppColors.muted, fontSize: 13),
               border: OutlineInputBorder(

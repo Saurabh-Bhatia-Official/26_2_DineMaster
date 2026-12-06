@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../widgets/app_loaders.dart';
 import '../services/backend_api_client.dart';
 
 class GuestMenuScreen extends StatefulWidget {
@@ -66,7 +67,7 @@ class _GuestMenuScreenState extends State<GuestMenuScreen> {
         backgroundColor: Colors.white,
       ),
       body: _loading
-          ? const Center(child: CircularProgressIndicator())
+          ? const AppPageSkeleton(type: AppSkeletonType.grid)
           : _error != null
           ? _message(
               icon: Icons.error_outline,

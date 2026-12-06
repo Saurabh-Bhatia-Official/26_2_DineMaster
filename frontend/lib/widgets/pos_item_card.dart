@@ -112,22 +112,20 @@ class PosItemCard extends StatelessWidget {
                     ),
                     const SizedBox(height: 8),
 
-                    // Middle Graphic: Circle food icon
+                    // Show the saved product photo when it is a remote URL.
                     Center(
-                      child: Container(
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: isDark
-                              ? Colors.grey.shade800.withValues(alpha: 0.5)
-                              : AppColors.primaryLight.withValues(alpha: 0.5),
-                          shape: BoxShape.circle,
-                        ),
-                        child: Icon(
-                          product.isVeg == 1 ? Icons.local_pizza : Icons.lunch_dining,
-                          size: 36,
-                          color: AppColors.primaryMaterialColor[300]!,
-                        ),
-                      ),
+                      child: product.imagePath?.trim().startsWith('http') == true
+                          ? ClipRRect(
+                              borderRadius: BorderRadius.circular(12),
+                              child: Image.network(
+                                product.imagePath!.trim(),
+                                width: 96,
+                                height: 76,
+                                fit: BoxFit.cover,
+                                errorBuilder: (context, error, stackTrace) => _imageFallback(isDark),
+                              ),
+                            )
+                          : _imageFallback(isDark),
                     ),
                     const SizedBox(height: 8),
 
@@ -217,6 +215,21 @@ class PosItemCard extends StatelessWidget {
       ),
     );
   }
+
+  Widget _imageFallback(bool isDark) => Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: isDark
+              ? Colors.grey.shade800.withValues(alpha: 0.5)
+              : AppColors.primaryLight.withValues(alpha: 0.5),
+          shape: BoxShape.circle,
+        ),
+        child: Icon(
+          product.isVeg == 1 ? Icons.local_pizza : Icons.lunch_dining,
+          size: 36,
+          color: AppColors.primaryMaterialColor[300]!,
+        ),
+      );
 }
 
 /// Helper function to display detailed product information modal across POS, Take Order, etc.

@@ -40,6 +40,8 @@ public class BranchScopeService {
     public User requireUser(Authentication authentication) {
         if (authentication == null || authentication.getName() == null)
             throw new AccessDeniedException("Authentication is required");
+        if (authentication.getPrincipal() instanceof AuthenticatedUserDetails principal
+                && principal.isEnabled()) return principal.user();
         return users.findByUsername(authentication.getName())
                 .filter(User::isActive).orElseThrow(() -> new AccessDeniedException("Active user is required"));
     }
@@ -47,8 +49,16 @@ public class BranchScopeService {
     public void requireBranch(Authentication authentication, Long branchId) {
         User user = requireUser(authentication);
         boolean belongsToTenant = belongsToTenant(user, branchId);
-        boolean hasBranchAccess = com.dinemaster.role.Roles.matches(user.getRole(), "OWNER")
-                || branchId != null && userBranches.isAssigned(user.getId(), branchId);
+        boolean hasBranchAccess;
+        if (com.dinemaster.role.Roles.matches(user.getRole(), "OWNER")) {
+            hasBranchAccess = true;
+        } else if (branchId == null) {
+            hasBranchAccess = false;
+        } else if (authentication.getPrincipal() instanceof AuthenticatedUserDetails principal) {
+            hasBranchAccess = principal.branchIds().contains(branchId);
+        } else {
+            hasBranchAccess = userBranches.isAssigned(user.getId(), branchId);
+        }
         if (!belongsToTenant || !hasBranchAccess) {
             throw new AccessDeniedException("Branch is outside the user's assigned scope");
         }

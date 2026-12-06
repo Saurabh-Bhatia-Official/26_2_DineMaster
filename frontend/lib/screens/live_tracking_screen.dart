@@ -4,6 +4,8 @@ import 'package:intl/intl.dart';
 import 'dart:async';
 import '../services/backend_api_client.dart';
 import '../core/api/api_mode.dart';
+import '../services/dashboard_activity.dart';
+import '../widgets/app_loaders.dart';
 
 class LiveTrackingScreen extends StatefulWidget {
   const LiveTrackingScreen({super.key});
@@ -37,18 +39,25 @@ class _LiveTrackingScreenState extends State<LiveTrackingScreen> with SingleTick
   @override
   void initState() {
     super.initState();
+    DashboardActivity.register(
+      '/dashboard/live_tracking',
+      () => _loadAllTrackingData(silent: true),
+    );
     _tabController = TabController(length: 2, vsync: this);
     _tabController.addListener(_handleTabChange);
     _loadAllTrackingData();
     
     // Refresh at a lower rate; never overlap a slow API refresh.
     _pollingTimer = Timer.periodic(const Duration(seconds: 30), (timer) {
-      _loadAllTrackingData(silent: true);
+      if (DashboardActivity.isActive('/dashboard/live_tracking')) {
+        _loadAllTrackingData(silent: true);
+      }
     });
   }
 
   @override
   void dispose() {
+    DashboardActivity.unregister('/dashboard/live_tracking');
     _pollingTimer?.cancel();
     _tabController.removeListener(_handleTabChange);
     _tabController.dispose();
@@ -307,7 +316,7 @@ class _LiveTrackingScreenState extends State<LiveTrackingScreen> with SingleTick
         ),
       ),
       body: _isLoading
-          ? const Center(child: CircularProgressIndicator())
+          ? const AppPageSkeleton(type: AppSkeletonType.dashboard)
           : _loadError != null
           ? Center(
               child: Padding(

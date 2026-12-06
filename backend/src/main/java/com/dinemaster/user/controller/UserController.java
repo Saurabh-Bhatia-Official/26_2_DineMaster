@@ -120,10 +120,18 @@ public class UserController {
             results = repository.searchTenantUsers(actor.getTenantId(), role, active, branchId,
                     normalizeQuery(query), Roles.matches(actor.getRole(), "OWNER"), pageable);
         }
-        return ResponseEntity.ok(Map.of("content", results.getContent().stream().map(user ->
-                        UserResponse.from(user, rolePermissions.permissionsFor(user.getRole(), user.getTenantId()),
-                                visibleContact(actor, user), userBranches.findBranchIds(user.getId())))
-                        .toList(), "page", results.getNumber(), "size", results.getSize(),
+        List<User> pageUsers = results.getContent();
+        Map<Long, List<Long>> branchIdsByUser = userBranches.findBranchIdsByUserIds(
+                pageUsers.stream().map(User::getId).toList());
+        Map<String, Set<String>> permissionsByRole = new java.util.HashMap<>();
+        List<UserResponse> content = pageUsers.stream().map(user -> {
+            String roleKey = Roles.canonical(user.getRole()) + ":" + user.getTenantId();
+            Set<String> permissions = permissionsByRole.computeIfAbsent(roleKey,
+                    ignored -> rolePermissions.permissionsFor(user.getRole(), user.getTenantId()));
+            return UserResponse.from(user, permissions, visibleContact(actor, user),
+                    branchIdsByUser.getOrDefault(user.getId(), List.of()));
+        }).toList();
+        return ResponseEntity.ok(Map.of("content", content, "page", results.getNumber(), "size", results.getSize(),
                 "totalElements", results.getTotalElements(), "totalPages", results.getTotalPages()));
     }
 

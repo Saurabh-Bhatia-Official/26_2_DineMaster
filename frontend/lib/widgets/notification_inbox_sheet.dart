@@ -1,9 +1,11 @@
+import 'app_feedback.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../core/theme/app_colors.dart';
 import '../models/notification_model.dart';
 import '../repositories/notification_repository.dart';
+import 'app_loaders.dart';
 
 class NotificationInboxSheet extends StatefulWidget {
   final ValueChanged<int>? onUnreadCountChanged;
@@ -79,7 +81,7 @@ class _NotificationInboxSheetState extends State<NotificationInboxSheet> {
     } catch (_) {
       if (!mounted) return;
       setState(() => _markingRead.remove(notification.id));
-      ScaffoldMessenger.of(context).showSnackBar(
+      AppFeedback.showSnackBar(context, 
         const SnackBar(content: Text('Could not mark notification as read.')),
       );
     }
@@ -114,7 +116,7 @@ class _NotificationInboxSheetState extends State<NotificationInboxSheet> {
     } catch (_) {
       if (!mounted) return;
       setState(() => _markingAllRead = false);
-      ScaffoldMessenger.of(context).showSnackBar(
+      AppFeedback.showSnackBar(context, 
         const SnackBar(content: Text('Could not mark notifications as read.')),
       );
     }
@@ -165,9 +167,9 @@ class _NotificationInboxSheetState extends State<NotificationInboxSheet> {
                     onPressed: _markingAllRead ? null : _markAllRead,
                     child: _markingAllRead
                         ? const SizedBox(
-                            width: 16,
+                            width: 28,
                             height: 16,
-                            child: CircularProgressIndicator(strokeWidth: 2),
+                            child: AppDotsLoader(size: 5),
                           )
                         : const Text('Mark all read'),
                   ),
@@ -187,7 +189,7 @@ class _NotificationInboxSheetState extends State<NotificationInboxSheet> {
   }
 
   Widget _buildContent() {
-    if (_loading) return const Center(child: CircularProgressIndicator());
+    if (_loading) return const Center(child: AppDotsLoader());
     if (_error != null) {
       return Center(
         child: Padding(
@@ -267,9 +269,9 @@ class _NotificationInboxSheetState extends State<NotificationInboxSheet> {
             ),
             trailing: isMarking
                 ? const SizedBox(
-                    width: 18,
+                    width: 28,
                     height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
+                    child: AppDotsLoader(size: 5),
                   )
                 : notification.isRead
                     ? const Icon(Icons.check, color: AppColors.muted, size: 18)

@@ -1,3 +1,4 @@
+import '../widgets/app_feedback.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -6,21 +7,12 @@ import '../core/database/database_helper.dart';
 import '../repositories/user_repository.dart';
 import '../services/auth_token_storage.dart';
 import '../services/backend_api_client.dart';
+import '../widgets/app_loaders.dart';
 
 const _orange = Color(0xFFE56A2F);
 const _ink = Color(0xFF202326);
 const _muted = Color(0xFF71777D);
 const _line = Color(0xFFE7E8EA);
-const _roles = [
-  'Owner',
-  'Manager',
-  'Cashier',
-  'Waiter',
-  'Chef',
-  'Inventory Manager',
-  'Other Staff',
-];
-
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
 
@@ -36,7 +28,6 @@ class _LoginScreenState extends State<LoginScreen> {
   bool _obscurePassword = true;
   bool _rememberMe = false;
   bool _isLoading = false;
-  String _selectedRole = 'Owner';
   String? _loginError;
 
   @override
@@ -134,17 +125,20 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   void _showMessage(String message) {
-    ScaffoldMessenger.of(
+    AppFeedback.showSnackBar(
       context,
-    ).showSnackBar(SnackBar(content: Text(message)));
+      SnackBar(content: Text(message)),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: const Color(0xFFF6F6F4),
-      body: SafeArea(
-        child: LayoutBuilder(
+      body: Stack(
+        children: [
+          SafeArea(
+            child: LayoutBuilder(
           builder: (context, constraints) {
             // A split card needs enough room for a usable 440px form and the
             // brand panel. Tablets use the single-column version instead.
@@ -195,7 +189,10 @@ class _LoginScreenState extends State<LoginScreen> {
               ),
             );
           },
-        ),
+            ),
+          ),
+          if (_isLoading) const AppLoadingOverlay(message: 'Signing in...'),
+        ],
       ),
     );
   }
@@ -437,34 +434,6 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
                   ),
             ),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                Expanded(
-                  child: DropdownButtonFormField<String>(
-                    initialValue: _selectedRole,
-                    isExpanded: true,
-                    icon: const Icon(Icons.expand_more_rounded),
-                    items: _roles
-                        .map(
-                          (role) => DropdownMenuItem(
-                            value: role,
-                            child: Text(role, overflow: TextOverflow.ellipsis),
-                          ),
-                        )
-                        .toList(),
-                    onChanged: _isLoading
-                        ? null
-                        : (value) {
-                            if (value != null) {
-                              setState(() => _selectedRole = value);
-                            }
-                          },
-                    decoration: _decoration('Role', Icons.badge_outlined),
-                  ),
-                ),
-              ],
-            ),
             const SizedBox(height: 10),
             Wrap(
               spacing: 8,
@@ -561,23 +530,9 @@ class _LoginScreenState extends State<LoginScreen> {
                   ),
                 ),
                 child: _isLoading
-                    ? const Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: Colors.white,
-                            ),
-                          ),
-                          SizedBox(width: 11),
-                          Text(
-                            'Logging in...',
-                            style: TextStyle(fontWeight: FontWeight.w600),
-                          ),
-                        ],
+                    ? const Text(
+                        'Signing in...',
+                        style: TextStyle(fontWeight: FontWeight.w600),
                       )
                     : const Text(
                         'Sign in',
@@ -884,14 +839,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   foregroundColor: Colors.white,
                 ),
                 child: registering
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Colors.white,
-                        ),
-                      )
+                    ? const AppDotsLoader(size: 5, color: Colors.white)
                     : const Text('Register'),
               ),
             ],

@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:dine_master/core/theme/app_colors.dart';
 import '../core/database/database_helper.dart';
+import '../services/dashboard_activity.dart';
+import '../widgets/app_loaders.dart';
 
 class AccountsScreen extends StatefulWidget {
   const AccountsScreen({super.key});
@@ -29,6 +31,7 @@ class _AccountsScreenState extends State<AccountsScreen> with SingleTickerProvid
   @override
   void initState() {
     super.initState();
+    DashboardActivity.register('/dashboard/accounts', _loadAccountsData);
     _tabController = TabController(length: 2, vsync: this);
     _selectedDateRange = DateTimeRange(
       start: DateTime.now().subtract(const Duration(days: 30)),
@@ -39,6 +42,7 @@ class _AccountsScreenState extends State<AccountsScreen> with SingleTickerProvid
 
   @override
   void dispose() {
+    DashboardActivity.unregister('/dashboard/accounts');
     _tabController.dispose();
     super.dispose();
   }
@@ -230,7 +234,7 @@ class _AccountsScreenState extends State<AccountsScreen> with SingleTickerProvid
         title: Text('Exporting $type Report'),
         content: Row(
           children: const [
-            CircularProgressIndicator(),
+            AppDotsLoader(),
             SizedBox(width: 16),
             Expanded(child: Text('Generating file, please wait...')),
           ],
@@ -279,7 +283,7 @@ class _AccountsScreenState extends State<AccountsScreen> with SingleTickerProvid
         ),
       ),
       body: _isLoading
-          ? const Center(child: CircularProgressIndicator())
+          ? const AppPageSkeleton(type: AppSkeletonType.dashboard)
           : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [

@@ -1,3 +1,4 @@
+import '../widgets/app_feedback.dart';
 
 import 'dart:async';
 
@@ -8,6 +9,8 @@ import '../core/theme/app_colors.dart';
 import '../repositories/restaurant_repository.dart';
 import '../services/backend_api_client.dart';
 import '../services/sync_service.dart';
+import '../services/dashboard_activity.dart';
+import '../widgets/app_loaders.dart';
 
 class RestaurantsScreen extends StatefulWidget {
   const RestaurantsScreen({super.key});
@@ -26,11 +29,14 @@ class _RestaurantsScreenState extends State<RestaurantsScreen> {
   @override
   void initState() {
     super.initState();
+    DashboardActivity.register('/dashboard/restaurants', _loadRestaurants);
     _loadRestaurants();
 
     // Keep the list in sync when other screens modify restaurant data.
     _syncSubscription = SyncService.instance.syncEvents.listen((event) {
-      if (mounted && event.contains('restaurant')) {
+      if (mounted &&
+          DashboardActivity.isActive('/dashboard/restaurants') &&
+          event.contains('restaurant')) {
         _loadRestaurants();
       }
     });
@@ -38,6 +44,7 @@ class _RestaurantsScreenState extends State<RestaurantsScreen> {
 
   @override
   void dispose() {
+    DashboardActivity.unregister('/dashboard/restaurants');
     _syncSubscription?.cancel();
     super.dispose();
   }
@@ -61,7 +68,7 @@ class _RestaurantsScreenState extends State<RestaurantsScreen> {
 
       setState(() => _isLoading = false);
 
-      ScaffoldMessenger.of(context).showSnackBar(
+      AppFeedback.showSnackBar(context, 
         SnackBar(content: Text('Failed to load restaurants: $e')),
       );
     }
@@ -137,7 +144,7 @@ class _RestaurantsScreenState extends State<RestaurantsScreen> {
                   _loadRestaurants();
                 } catch (e) {
                   if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
+                    AppFeedback.showSnackBar(context, 
                       SnackBar(content: Text('Error adding restaurant: $e')),
                     );
                   }
@@ -226,7 +233,7 @@ class _RestaurantsScreenState extends State<RestaurantsScreen> {
                   _loadRestaurants();
                 } catch (e) {
                   if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
+                    AppFeedback.showSnackBar(context, 
                       SnackBar(content: Text('Error updating restaurant: $e')),
                     );
                   }
@@ -264,7 +271,7 @@ class _RestaurantsScreenState extends State<RestaurantsScreen> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
+        AppFeedback.showSnackBar(context, 
           SnackBar(content: Text('Could not load branch hours: $e')),
         );
       }
@@ -343,7 +350,7 @@ class _RestaurantsScreenState extends State<RestaurantsScreen> {
                   );
                 } catch (e) {
                   if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
+                    AppFeedback.showSnackBar(context, 
                       SnackBar(content: Text('Could not save branch hours: $e')),
                     );
                   }
@@ -413,7 +420,7 @@ class _RestaurantsScreenState extends State<RestaurantsScreen> {
       _loadRestaurants();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
+        AppFeedback.showSnackBar(context, 
           SnackBar(content: Text('Error deleting restaurant: $e')),
         );
       }
@@ -433,7 +440,7 @@ class _RestaurantsScreenState extends State<RestaurantsScreen> {
         ],
       ),
       body: _isLoading
-          ? const Center(child: CircularProgressIndicator())
+          ? const AppPageSkeleton(type: AppSkeletonType.list)
           : _restaurants.isEmpty
               ? const Center(child: Text('No restaurants found'))
               : ListView.builder(

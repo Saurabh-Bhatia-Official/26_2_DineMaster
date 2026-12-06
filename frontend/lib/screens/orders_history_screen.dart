@@ -12,6 +12,8 @@ import '../repositories/table_repository.dart';
 import '../repositories/order_api_repository.dart';
 import '../models/order_model.dart';
 import '../services/sync_service.dart';
+import '../services/dashboard_activity.dart';
+import '../widgets/app_loaders.dart';
 import 'pdf_preview_screen.dart';
 
 class OrdersHistoryScreen extends StatefulWidget {
@@ -38,6 +40,7 @@ class _OrdersHistoryScreenState extends State<OrdersHistoryScreen> {
   @override
   void initState() {
     super.initState();
+    DashboardActivity.register('/dashboard/orders', _loadOrders);
     // Default to last 30 days
     _selectedDateRange = DateTimeRange(
       start: DateTime.now().subtract(const Duration(days: 30)),
@@ -46,12 +49,15 @@ class _OrdersHistoryScreenState extends State<OrdersHistoryScreen> {
     _loadOrders();
 
     _syncSubscription = SyncService.instance.syncEvents.listen((_) {
-      if (mounted) _loadOrders();
+      if (mounted && DashboardActivity.isActive('/dashboard/orders')) {
+        _loadOrders();
+      }
     });
   }
 
   @override
   void dispose() {
+    DashboardActivity.unregister('/dashboard/orders');
     _syncSubscription?.cancel();
     _searchController.dispose();
     super.dispose();
@@ -480,7 +486,7 @@ class _OrdersHistoryScreenState extends State<OrdersHistoryScreen> {
                 content: loading
                     ? const SizedBox(
                         height: 200,
-                        child: Center(child: CircularProgressIndicator()),
+                        child: Center(child: AppDotsLoader()),
                       )
                     : SizedBox(
                         width: 600,
@@ -1380,7 +1386,7 @@ class _OrdersHistoryScreenState extends State<OrdersHistoryScreen> {
           // Orders List
           Expanded(
             child: _isLoading
-                ? const Center(child: CircularProgressIndicator())
+                ? const AppPageSkeleton(type: AppSkeletonType.list)
                 : _orders.isEmpty
                 ? const Center(child: Text('No orders found matching filters.'))
                 : ListView.builder(

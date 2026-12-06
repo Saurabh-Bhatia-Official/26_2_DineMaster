@@ -1,6 +1,6 @@
 # M28 Implementation Roadmap
 
-**Status:** Phase 2 implementation/validation complete. Phase 3A isolated implementation is in progress; formal owner policies remain release gates. Automatic synchronization, Phase 3B and Phase 4 have not started.  
+**Status:** Phase 2 implementation/validation complete. Phase 3A isolated implementation is in progress; formal owner policies remain release gates. Phase 3B has not started. Phase 4 and Phase 5 have partial development implementations; rollout remains disabled pending full coverage and validation.
 **Date:** 2026-11-24
 
 The roadmap separates security foundation (Phase 3A) from the shared local business write path (Phase 3B). The repository has a Flutter Edge host/Shelf SQLite service and a separate Spring Boot/PostgreSQL backend. Phase 3A must close the current LAN authentication gap; Phase 3B then replaces generic SQL operations and direct branch-terminal cloud writes with domain commands. Automatic sync remains a later phase.
@@ -27,7 +27,7 @@ The roadmap separates security foundation (Phase 3A) from the shared local busin
 
 **Implemented continuation:** Additive V35 defines host/activation records and active-host uniqueness. A Spring control-plane slice issues hashed single-use activations to authorized branch users and consumes them with RSA proof of possession. The feature flag defaults off; enrollment issues no access credential. The backend suite passes 113 tests including proof-helper unit tests. V35 has not run against PostgreSQL.
 
-**Remaining Phase 3A implementation:** Host revocation/rebind and credentials; Edge-specific RS256 grants and validation; refresh rotation; offline authorization, trusted time and Argon2id; authenticated Edge middleware; client certificate trust enrollment and authenticated WSS; path-by-path route classification and integration enforcement; authorized recovery epoch reset; isolated PostgreSQL migration/concurrency tests; end-to-end security tests. Owner approvals remain production release gates. Do not rewrite V34 or weaken existing Spring auth. Do not enable automatic sync.
+**Remaining Phase 3A implementation:** Host rebind; Edge-specific RS256 user grants and validation; offline authorization, trusted time and Argon2id; authenticated Edge middleware; client certificate trust enrollment and authenticated WSS; path-by-path route classification and integration enforcement; authorized recovery epoch reset; isolated PostgreSQL migration/concurrency tests; end-to-end security tests. A development-only host revocation endpoint now revokes refresh credentials, advances the epoch, and records an audit event. Owner approvals remain production release gates. Do not rewrite V34 or weaken existing Spring auth. Do not enable automatic sync.
 
 **Exit:** The Edge identity, credentials, offline grants, TLS/WSS, auth middleware, epoch recovery and route enforcement are implemented and tested; old SQL paths cannot be reached; direct cloud operational writes are rejected when Edge-authoritative mode is on; compatibility is staged. Formal Security/Product/Operations/Finance and other owner approvals remain production-release gates. The authenticated domain operations themselves are delivered in Phase 3B.
 
@@ -41,15 +41,19 @@ The roadmap separates security foundation (Phase 3A) from the shared local busin
 
 **Exit:** No branch order/payment/KOT/occupancy/reservation/customer/inventory mutation path bypasses the Edge domain service; all required mutations are transactionally grouped on host SQLite; direct PostgreSQL branch writes are blocked or routed through the authorized Edge path; `NetworkDatabase.transaction` is removed from the client/server contract. Phase 4 outbox work has not yet started.
 
-## Phase 4 — Local outbox and state
+## Phase 4 — Local outbox and state (**partial implementation**)
 
 **Work:** Add `sync_outbox`, `sync_state`, and `sync_conflicts`; emit immutable change events in the same SQLite transaction as business data; attach change UUIDs; define per-entity event schemas. Keep LAN WebSocket refresh events separate.
 
+**Implemented slice:** Local SQLite now queues order, order-item, and KOT inserts/updates in the same transaction. Existing outbox databases are upgraded to allow KOT events. Cloud push applies KOT rows, item status transitions, and KOT item snapshots with branch checks, version checks, and idempotent receipts. Dine-in orders resolve tables by stable UUID and update occupancy for supported order states. Table release after payment/settlement remains deferred with payment synchronization. Deletes/tombstones, conflict recovery, and event immutability remain unfinished.
+
 **Exit:** Crash/rollback tests show no business mutation without its outbox event and no outbox event without its business mutation. Pending events survive restart.
 
-## Phase 5 — Cloud push API and appliers
+## Phase 5 — Cloud push API and appliers (**partial implementation**)
 
 **Work:** Add authenticated `POST /api/v1/sync/push`, device/branch binding, envelope/payload validation, maximum batch and payload sizes, unique processed-change receipts, idempotent result replay, branch/tenant authorization, schema version check, and explicit handlers for each approved entity. Apply receipt and data atomically.
+
+**Implemented slice:** Explicit handlers currently cover orders, order items, and KOT. KOT item state follows an allowed transition graph and item-to-ticket links are projected into `kot_items`. Table occupancy is refreshed from active cloud orders for supported states; release after settlement remains deferred. This does not provide general workflow parity or release readiness.
 
 **Exit:** Retried push yields the same accepted/duplicate/rejected/conflict result; invalid branch/device/foreign references are rejected; no generic unrestricted table upsert exists.
 

@@ -1,6 +1,7 @@
 package com.dinemaster.orders.service;
 
 import com.dinemaster.diningtable.service.TableWorkflowService;
+import com.dinemaster.notification.NotificationRepository;
 import com.dinemaster.orders.entity.Order;
 import com.dinemaster.orders.repository.OrderRepository;
 import com.dinemaster.user.entity.User;
@@ -17,9 +18,11 @@ public class WaiterService {
     private final TableWorkflowService tables;
     private final OrderAuditService audit;
     private final ApplicationEventPublisher publisher;
+    private final NotificationRepository notifications;
     public WaiterService(OrderRepository orders, TableWorkflowService tables,
-            OrderAuditService audit, ApplicationEventPublisher publisher) {
+            OrderAuditService audit, ApplicationEventPublisher publisher, NotificationRepository notifications) {
         this.orders = orders; this.tables = tables; this.audit = audit; this.publisher = publisher;
+        this.notifications = notifications;
     }
     @Transactional
     public Map<String, Object> requestBill(Long orderId, User actor) {
@@ -42,6 +45,12 @@ public class WaiterService {
                 "branchId", order.getRestaurant().getId(), "requestedBy", actor.getId()));
         if (!duplicate) publisher.publishEvent(new BillRequestedEvent(order.getRestaurant().getId(), orderId,
                 table.getId(), actor.getId(), order.getOrderNo()));
+        if (!duplicate) notifications.createForRoles(order.getRestaurant().getTenantId(),
+                order.getRestaurant().getId(), java.util.List.of("CASHIER", "MANAGER", "OWNER"),
+                "BILL_REQUESTED", "Bill requested",
+                "A bill was requested for Table " + table.getTableNumber()
+                        + (order.getOrderNo() == null ? "" : " (Order " + order.getOrderNo() + ")"),
+                "ORDER", orderId);
         return Map.of("orderId", orderId, "tableId", table.getId(), "tableStatus", "BILL_REQUESTED", "alreadyRequested", duplicate);
     }
 }

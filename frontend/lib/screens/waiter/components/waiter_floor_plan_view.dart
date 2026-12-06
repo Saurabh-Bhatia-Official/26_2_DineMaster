@@ -85,6 +85,7 @@ class WaiterFloorPlanView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final compact = MediaQuery.sizeOf(context).height < 760;
     // Collapse merged members into their primary/anchor table card so the
     // whole merged group appears as a single entity for order taking.
     final filteredTables = tableInfoList
@@ -97,14 +98,14 @@ class WaiterFloorPlanView extends StatelessWidget {
         .toList();
 
     return Padding(
-      padding: const EdgeInsets.all(16.0),
+      padding: EdgeInsets.all(compact ? 10 : 16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Container(
             width: double.infinity,
-            margin: const EdgeInsets.only(bottom: 14),
-            padding: const EdgeInsets.all(14),
+            margin: EdgeInsets.only(bottom: compact ? 8 : 14),
+            padding: EdgeInsets.all(compact ? 9 : 14),
             decoration: BoxDecoration(
               color: AppColors.primary.withValues(alpha: 0.07),
               borderRadius: BorderRadius.circular(12),
@@ -172,7 +173,7 @@ class WaiterFloorPlanView extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 12),
+          SizedBox(height: compact ? 6 : 12),
 
           // Floor Legend
           Row(
@@ -185,16 +186,16 @@ class WaiterFloorPlanView extends StatelessWidget {
               _buildLegendChip(const Color(0xFF0288D1), 'Cleaning'),
             ],
           ),
-          const SizedBox(height: 16),
+          SizedBox(height: compact ? 8 : 16),
 
           // Tables Grid
           Expanded(
             child: filteredTables.isEmpty
                 ? const Center(child: Text('No tables found for this filter.', style: TextStyle(color: Colors.grey)))
                 : GridView.builder(
-                    gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                    gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
                       maxCrossAxisExtent: 280,
-                      mainAxisExtent: 230,
+                      mainAxisExtent: compact ? 190 : 230,
                       crossAxisSpacing: 14,
                       mainAxisSpacing: 14,
                     ),
@@ -247,9 +248,13 @@ class WaiterFloorPlanView extends StatelessWidget {
                                             child: Icon(typeIcon, color: Colors.white, size: 14),
                                           ),
                                           const SizedBox(width: 8),
-                                          Text(
+                                          Flexible(
+                                            child: Text(
                                             table.tableNumber,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
                                             style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: statusColor),
+                                            ),
                                           ),
                                           if (table.name != null && table.name!.isNotEmpty) ...[
                                             const SizedBox(width: 4),

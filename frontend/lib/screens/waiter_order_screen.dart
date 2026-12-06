@@ -1,5 +1,8 @@
-import 'package:flutter/foundation.dart';
+import '../widgets/app_feedback.dart';
 import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
 import 'package:dine_master/core/theme/app_colors.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
@@ -16,6 +19,7 @@ import '../repositories/table_repository.dart';
 import '../repositories/user_repository.dart';
 import '../repositories/settings_repository.dart';
 import '../services/sync_service.dart';
+import '../services/dashboard_activity.dart';
 import 'waiter/waiter_models.dart';
 import 'waiter/components/waiter_cart_panel.dart';
 import 'waiter/components/waiter_menu_view.dart';
@@ -24,6 +28,7 @@ import 'waiter/components/item_customization_dialog.dart';
 import '../services/backend_api_client.dart';
 import '../core/api/api_mode.dart';
 import '../repositories/order_api_repository.dart';
+import '../widgets/app_loaders.dart';
 
 class WaiterOrderScreen extends StatefulWidget {
   final int? selectedTableId;
@@ -40,6 +45,11 @@ class _WaiterOrderScreenState extends State<WaiterOrderScreen>
   final OrderApiRepository _orderApiRepository = const OrderApiRepository();
 
   bool _isLoading = true;
+  bool _hasLoadedDashboard = false;
+  bool _isLoadingOrderEntryData = false;
+  bool _hasLoadedOrderEntryData = false;
+  Future<void>? _orderEntryLoad;
+  Timer? _syncRefreshDebounce;
   bool _isTakingOrder = false;
   bool _backendMode = false;
 
@@ -91,6 +101,10 @@ class _WaiterOrderScreenState extends State<WaiterOrderScreen>
   @override
   void initState() {
     super.initState();
+    DashboardActivity.register(
+      '/dashboard/waiter_order',
+      _loadDashboardAndProducts,
+    );
     _tabController = TabController(length: 2, vsync: this);
     if (widget.selectedTableId != null) {
       _selectedTableId = widget.selectedTableId;
@@ -99,27 +113,45 @@ class _WaiterOrderScreenState extends State<WaiterOrderScreen>
     _loadDashboardAndProducts();
 
     _syncSubscription = SyncService.instance.syncEvents.listen((event) {
-      if (mounted) {
-        _loadDashboardAndProducts();
+      if (!mounted ||
+          !DashboardActivity.isActive('/dashboard/waiter_order')) {
+        return;
       }
+      try {
+        final payload = jsonDecode(event);
+        if (payload is Map && payload['origin'] == 'waiter_order') return;
+      } catch (_) {
+        // Ignore malformed event metadata and refresh from the source of truth.
+      }
+      _syncRefreshDebounce?.cancel();
+      _syncRefreshDebounce = Timer(const Duration(milliseconds: 400), () {
+        if (mounted && DashboardActivity.isActive('/dashboard/waiter_order')) {
+          _loadDashboardAndProducts(showLoading: false);
+        }
+      });
     });
   }
 
   @override
   void dispose() {
+    DashboardActivity.unregister('/dashboard/waiter_order');
     _tabController.dispose();
     _customerNameController.dispose();
     _customerPhoneController.dispose();
     _syncSubscription?.cancel();
+    _syncRefreshDebounce?.cancel();
     super.dispose();
   }
 
-  Future<void> _loadDashboardAndProducts() async {
-    setState(() => _isLoading = true);
+  Future<void> _loadDashboardAndProducts({bool showLoading = true}) async {
+    if (showLoading && !_hasLoadedDashboard) {
+      setState(() => _isLoading = true);
+    }
     try {
       _backendMode = await ApiMode.useBackendApi();
       if (_backendMode) {
         await _loadBackendDashboard();
+        if (_isTakingOrder) await _loadOrderEntryData();
         return;
       }
 
@@ -128,16 +160,11 @@ class _WaiterOrderScreenState extends State<WaiterOrderScreen>
 
       // 1. Fetch tables and active orders
       final List<Map<String, dynamic>> tablesResult;
-      if (await ApiMode.useBackendApi()) {
-        final tables = await TableRepository().getTables();
-        tablesResult = tables.map((table) => table.toMap()).toList();
-      } else {
-        tablesResult = await db.query(
-          'tables',
-          where: 'restaurant_id = ?',
-          whereArgs: [restaurantId],
-        );
-      }
+      tablesResult = await db.query(
+        'tables',
+        where: 'restaurant_id = ?',
+        whereArgs: [restaurantId],
+      );
 
       // Publish the tables immediately. Enrichment below reads local/network
       // order and booking data; a failure there must not hide fetched tables.
@@ -256,20 +283,7 @@ class _WaiterOrderScreenState extends State<WaiterOrderScreen>
         _selectedTableDisplayName = tableInfo.displayNameForOrder;
       }
 
-      // 2. Fetch products
-      final products = await _productRepository.getProducts();
-      _products = products.where((p) => p.isAvailable).toList();
-
-      // Extract categories
-      final Set<String> catSet = {'All'};
-      for (var p in _products) {
-        if (p.category.isNotEmpty) {
-          catSet.add(p.category);
-        }
-      }
-      _categories = catSet.toList();
-
-      // 3. Fetch waiter active orders
+      // Fetch waiter active orders.
       final List<Map<String, dynamic>> ordersResult = await db.rawQuery(
         '''
         SELECT o.*, t.table_number, t.name as table_name, t.section as table_section
@@ -283,60 +297,7 @@ class _WaiterOrderScreenState extends State<WaiterOrderScreen>
       );
       _waiterOrdersList = List<Map<String, dynamic>>.from(ordersResult);
 
-      final prefs = await SharedPreferences.getInstance();
-      _showWaiterAssignment = prefs.getBool('show_waiter_assignment') ?? true;
-      _showChefAssignment = prefs.getBool('show_chef_assignment') ?? true;
-
-      // 4. Fetch active chefs and waiters
-      List<Map<String, dynamic>> allUsers = [];
-
-      if (kIsWeb || db is NetworkDatabase) {
-        final userRepository = UserRepository();
-        final waiters = await userRepository.getAssignedStaffOptions(
-          restaurantId,
-          'WAITER',
-        );
-        final chefs = await userRepository.getAssignedStaffOptions(
-          restaurantId,
-          'CHEF',
-        );
-        allUsers = [...waiters, ...chefs];
-      } else {
-        final usersResult = await db.query(
-          'users',
-          where: 'is_active = ?',
-          whereArgs: [1],
-        );
-
-        allUsers = List<Map<String, dynamic>>.from(usersResult);
-      }
-
-      _chefsList = allUsers.where((user) {
-        final role = RoleNames.canonical(user['role']?.toString() ?? '');
-        return role == 'CHEF';
-      }).toList();
-
-      _waitersList = allUsers.where((user) {
-        final role = RoleNames.canonical(user['role']?.toString() ?? '');
-        return role == 'WAITER';
-      }).toList();
-
-      // Auto-select logged-in waiter
-      final username = prefs.getString('username');
-
-      if (username != null && _selectedWaiterId == null) {
-        final matchedWaiters = _waitersList.where(
-          (w) => w['username']?.toString() == username,
-        );
-
-        if (matchedWaiters.isNotEmpty) {
-          _selectedWaiterId = (matchedWaiters.first['id'] as num?)?.toInt();
-          _selectedWaiterName = matchedWaiters.first['name']?.toString();
-        }
-      }
-
-      debugPrint('Loaded ${_waitersList.length} waiters');
-      debugPrint('Loaded ${_chefsList.length} chefs');
+      if (_isTakingOrder) await _loadOrderEntryData(db: db);
 
       // --- CART MANAGEMENT ---
     } catch (e, stackTrace) {
@@ -344,7 +305,10 @@ class _WaiterOrderScreenState extends State<WaiterOrderScreen>
       debugPrintStack(stackTrace: stackTrace);
     } finally {
       if (mounted) {
-        setState(() => _isLoading = false);
+        setState(() {
+          _isLoading = false;
+          _hasLoadedDashboard = true;
+        });
       }
     }
   }
@@ -356,14 +320,16 @@ class _WaiterOrderScreenState extends State<WaiterOrderScreen>
     }
 
     final api = const BackendApiClient();
-    final tables = await TableRepository().getTables();
-    final orders = await _orderApiRepository.getOrders(restaurantId);
-    final rawReservations = await api.getJson(
-      '/api/v1/reservations?restaurantId=$restaurantId',
-    );
-    final rawKots = await api.getJson(
-      '/api/v1/kitchen-tickets?restaurantId=$restaurantId',
-    );
+    final coreResults = await Future.wait<dynamic>([
+      TableRepository().getTables(),
+      _orderApiRepository.getOrders(restaurantId),
+      api.getJson('/api/v1/reservations?restaurantId=$restaurantId'),
+      api.getJson('/api/v1/kitchen-tickets?restaurantId=$restaurantId'),
+    ]);
+    final tables = coreResults[0] as List<TableModel>;
+    final orders = coreResults[1] as List<OrderModel>;
+    final rawReservations = coreResults[2];
+    final rawKots = coreResults[3];
     if (rawReservations is! List || rawKots is! List) {
       throw const FormatException('Backend returned invalid waiter data');
     }
@@ -484,54 +450,11 @@ class _WaiterOrderScreenState extends State<WaiterOrderScreen>
       );
     }
 
-    final products = await _productRepository.getProducts();
-    List<Map<String, dynamic>> allUsers = [];
-    try {
-      final userRepository = UserRepository();
-      final waiters = await userRepository.getAssignedStaffOptions(
-        restaurantId,
-        'WAITER',
-      );
-      final chefs = await userRepository.getAssignedStaffOptions(
-        restaurantId,
-        'CHEF',
-      );
-      allUsers = [...waiters, ...chefs];
-    } catch (error) {
-      debugPrint('Could not load waiter assignment options: $error');
-    }
-    final prefs = await SharedPreferences.getInstance();
-    final assignmentSettings = await _loadAssignmentSettings(prefs);
-    final username = prefs.getString('username');
-    final waiters = allUsers.where((user) {
-      return RoleNames.canonical(user['role']?.toString() ?? '') == 'WAITER';
-    }).toList();
-
     if (!mounted) return;
     setState(() {
       _tableInfoList = enrichedTables;
       _sectionsList = sections.toList();
       _waiterOrdersList = orderMaps;
-      _products = products.where((product) => product.isAvailable).toList();
-      _categories = {
-        'All',
-        ..._products
-            .map((product) => product.category)
-            .where((c) => c.isNotEmpty),
-      }.toList();
-      _chefsList = allUsers.where((user) {
-        return RoleNames.canonical(user['role']?.toString() ?? '') == 'CHEF';
-      }).toList();
-      _waitersList = waiters;
-      _showWaiterAssignment = assignmentSettings['show_waiter_assignment']!;
-      _showChefAssignment = assignmentSettings['show_chef_assignment']!;
-      if (username != null && _selectedWaiterId == null) {
-        final matchingWaiter = _firstOrNull(
-          waiters.where((waiter) => waiter['username']?.toString() == username),
-        );
-        _selectedWaiterId = (matchingWaiter?['id'] as num?)?.toInt();
-        _selectedWaiterName = matchingWaiter?['name']?.toString();
-      }
       if (_selectedTableId != null) {
         final matchingTable = _firstOrNull(
           enrichedTables.where((info) => info.table.id == _selectedTableId),
@@ -540,8 +463,106 @@ class _WaiterOrderScreenState extends State<WaiterOrderScreen>
           _selectedTableDisplayName = matchingTable.displayNameForOrder;
         }
       }
-      _isLoading = false;
     });
+  }
+
+  Future<void> _loadOrderEntryData({Database? db}) async {
+    if (_hasLoadedOrderEntryData) return;
+    final inFlight = _orderEntryLoad;
+    if (inFlight != null) {
+      await inFlight;
+      return;
+    }
+
+    final load = _performOrderEntryDataLoad(db: db);
+    _orderEntryLoad = load;
+    try {
+      await load;
+    } finally {
+      if (identical(_orderEntryLoad, load)) _orderEntryLoad = null;
+    }
+  }
+
+  Future<void> _performOrderEntryDataLoad({Database? db}) async {
+    if (mounted) setState(() => _isLoadingOrderEntryData = true);
+    try {
+      final database = db ?? await DatabaseHelper.instance.database;
+      final restaurantId = DatabaseHelper.currentRestaurantId ?? 1;
+      final prefs = await SharedPreferences.getInstance();
+      final Future<List<Map<String, dynamic>>> staffFuture;
+      if (_backendMode || kIsWeb || database is NetworkDatabase) {
+        final userRepository = UserRepository();
+        staffFuture = _loadAssignedStaff(userRepository, restaurantId);
+      } else {
+        staffFuture = database
+            .query('users', where: 'is_active = ?', whereArgs: [1])
+            .then((rows) => List<Map<String, dynamic>>.from(rows));
+      }
+
+      final results = await Future.wait<dynamic>([
+        _productRepository.getProducts(),
+        staffFuture,
+        _loadAssignmentSettings(prefs),
+      ]);
+      final products = results[0] as List<ProductModel>;
+      final allUsers = results[1] as List<Map<String, dynamic>>;
+      final settings = results[2] as Map<String, bool>;
+      final waiters = allUsers.where((user) {
+        return RoleNames.canonical(user['role']?.toString() ?? '') == 'WAITER';
+      }).toList();
+      final chefs = allUsers.where((user) {
+        return RoleNames.canonical(user['role']?.toString() ?? '') == 'CHEF';
+      }).toList();
+      final username = prefs.getString('username');
+
+      if (!mounted) return;
+      setState(() {
+        _products = products.where((product) => product.isAvailable).toList();
+        _categories = {
+          'All',
+          ..._products
+              .map((product) => product.category)
+              .where((category) => category.isNotEmpty),
+        }.toList();
+        _waitersList = waiters;
+        _chefsList = chefs;
+        _showWaiterAssignment = settings['show_waiter_assignment'] ?? true;
+        _showChefAssignment = settings['show_chef_assignment'] ?? true;
+        if (username != null && _selectedWaiterId == null) {
+          final matchingWaiter = _firstOrNull(
+            waiters.where((waiter) => waiter['username']?.toString() == username),
+          );
+          _selectedWaiterId = (matchingWaiter?['id'] as num?)?.toInt();
+          _selectedWaiterName = matchingWaiter?['name']?.toString();
+        }
+        _hasLoadedOrderEntryData = true;
+      });
+    } catch (error) {
+      debugPrint('Could not load waiter order entry data: $error');
+      if (mounted) {
+        AppFeedback.showSnackBar(context, 
+          SnackBar(content: Text('Could not load menu and staff: $error')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isLoadingOrderEntryData = false);
+    }
+  }
+
+  Future<List<Map<String, dynamic>>> _loadAssignedStaff(
+    UserRepository repository,
+    int restaurantId,
+  ) async {
+    try {
+      final roles = await Future.wait<List<Map<String, dynamic>>>([
+        repository.getAssignedStaffOptions(restaurantId, 'WAITER'),
+        repository.getAssignedStaffOptions(restaurantId, 'CHEF'),
+      ]);
+      return [...roles[0], ...roles[1]];
+    } catch (error) {
+      debugPrint('Could not load waiter assignment options: $error');
+      return [];
+    }
   }
 
   Future<Map<String, bool>> _loadAssignmentSettings(
@@ -549,7 +570,7 @@ class _WaiterOrderScreenState extends State<WaiterOrderScreen>
   ) async {
     var showWaiter = prefs.getBool('show_waiter_assignment') ?? true;
     var showChef = prefs.getBool('show_chef_assignment') ?? true;
-    if (await ApiMode.useBackendApi()) {
+    if (_backendMode) {
       try {
         final remote = await SettingsRepository().getSettings(
           branchId: DatabaseHelper.currentRestaurantId,
@@ -1195,7 +1216,9 @@ class _WaiterOrderScreenState extends State<WaiterOrderScreen>
       _loadDashboardAndProducts();
       _tabController.animateTo(1);
 
-      SyncService.instance.broadcastEvent('database_update', {});
+      SyncService.instance.broadcastEvent('database_update', {
+        'origin': 'waiter_order',
+      });
     } catch (e, stackTrace) {
       debugPrint('Waiter order submission failed: $e');
       debugPrintStack(stackTrace: stackTrace);
@@ -1325,7 +1348,9 @@ class _WaiterOrderScreenState extends State<WaiterOrderScreen>
       if (!mounted) return;
 
       _loadDashboardAndProducts();
-      SyncService.instance.broadcastEvent('database_update', {});
+      SyncService.instance.broadcastEvent('database_update', {
+        'origin': 'waiter_order',
+      });
     } catch (e) {
       debugPrint('Error serving order: $e');
     } finally {
@@ -1375,7 +1400,9 @@ class _WaiterOrderScreenState extends State<WaiterOrderScreen>
       if (!mounted) return;
 
       _loadDashboardAndProducts();
-      SyncService.instance.broadcastEvent('database_update', {});
+      SyncService.instance.broadcastEvent('database_update', {
+        'origin': 'waiter_order',
+      });
     } catch (e) {
       debugPrint('Error requesting billing: $e');
     } finally {
@@ -1503,7 +1530,9 @@ class _WaiterOrderScreenState extends State<WaiterOrderScreen>
       if (!mounted) return;
 
       _loadDashboardAndProducts();
-      SyncService.instance.broadcastEvent('database_update', {});
+      SyncService.instance.broadcastEvent('database_update', {
+        'origin': 'waiter_order',
+      });
     } catch (e) {
       if (!mounted) return;
     } finally {
@@ -1548,9 +1577,7 @@ class _WaiterOrderScreenState extends State<WaiterOrderScreen>
   Widget build(BuildContext context) {
     if (_isLoading) {
       return const Scaffold(
-        body: Center(
-          child: CircularProgressIndicator(color: AppColors.primary),
-        ),
+        body: AppPageSkeleton(type: AppSkeletonType.grid),
       );
     }
 
@@ -1585,7 +1612,10 @@ class _WaiterOrderScreenState extends State<WaiterOrderScreen>
 
           // Order Taking Mode Toggle
           ElevatedButton.icon(
-            onPressed: () {
+            onPressed: () async {
+              if (!_isTakingOrder && _isLoadingOrderEntryData) return;
+              if (!_isTakingOrder) await _loadOrderEntryData();
+              if (!mounted) return;
               setState(() {
                 _isTakingOrder = !_isTakingOrder;
                 if (!_isTakingOrder) {
@@ -1594,10 +1624,20 @@ class _WaiterOrderScreenState extends State<WaiterOrderScreen>
                 }
               });
             },
-            icon: Icon(
-              _isTakingOrder ? Icons.arrow_back : Icons.add_shopping_cart,
+            icon: _isLoadingOrderEntryData
+                ? const AppDotsLoader(size: 4, color: Colors.white)
+                : Icon(
+                    _isTakingOrder
+                        ? Icons.arrow_back
+                        : Icons.add_shopping_cart,
+                  ),
+            label: Text(
+              _isLoadingOrderEntryData
+                  ? 'Loading menu...'
+                  : _isTakingOrder
+                  ? 'Back to Orders'
+                  : 'Start New Order',
             ),
-            label: Text(_isTakingOrder ? 'Back to Orders' : 'Start New Order'),
             style: ElevatedButton.styleFrom(
               backgroundColor: _isTakingOrder
                   ? Colors.grey.shade700
@@ -1640,6 +1680,8 @@ class _WaiterOrderScreenState extends State<WaiterOrderScreen>
   }
 
   Future<void> _promptGuestCountAndTakeOrder(TableModel table) async {
+    await _loadOrderEntryData();
+    if (!mounted) return;
     final tableInfo = _tableInfoList.firstWhere(
       (t) => t.table.id == table.id,
       orElse: () => _tableInfoList.first,
@@ -1886,8 +1928,10 @@ class _WaiterOrderScreenState extends State<WaiterOrderScreen>
                         backgroundColor: Colors.green,
                         foregroundColor: Colors.white,
                       ),
-                      onPressed: () {
+                      onPressed: () async {
                         Navigator.pop(context);
+                        await _loadOrderEntryData();
+                        if (!mounted) return;
                         setState(() {
                           _selectedTableId = table.id;
                           _editingExistingOrderId = orderId;
@@ -2281,6 +2325,7 @@ class _WaiterOrderScreenState extends State<WaiterOrderScreen>
   }
 
   Widget _buildWaiterFlowGuide() {
+    final compact = MediaQuery.sizeOf(context).height < 760;
     final orders = _waiterOrdersList;
     final hasBillRequested = orders.any(
       (order) => order['status'] == 'Billing Pending',
@@ -2307,8 +2352,8 @@ class _WaiterOrderScreenState extends State<WaiterOrderScreen>
 
     return Container(
       width: double.infinity,
-      margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-      padding: const EdgeInsets.all(12),
+      margin: EdgeInsets.fromLTRB(16, compact ? 8 : 12, 16, 0),
+      padding: EdgeInsets.all(compact ? 9 : 12),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(12),
@@ -2321,7 +2366,7 @@ class _WaiterOrderScreenState extends State<WaiterOrderScreen>
             'WAITER ORDER FLOW',
             style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
           ),
-          const SizedBox(height: 8),
+          SizedBox(height: compact ? 5 : 8),
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: Row(
@@ -2337,9 +2382,9 @@ class _WaiterOrderScreenState extends State<WaiterOrderScreen>
                       ),
                     ),
                   Container(
-                    padding: const EdgeInsets.symmetric(
+                    padding: EdgeInsets.symmetric(
                       horizontal: 9,
-                      vertical: 6,
+                      vertical: compact ? 4 : 6,
                     ),
                     decoration: BoxDecoration(
                       color: i + 1 == currentStep
@@ -2367,7 +2412,7 @@ class _WaiterOrderScreenState extends State<WaiterOrderScreen>
               ],
             ),
           ),
-          const SizedBox(height: 7),
+          SizedBox(height: compact ? 4 : 7),
           Text(
             hasBillRequested
                 ? 'Next: open the POS payment screen for a bill-requested order.'
@@ -2376,9 +2421,11 @@ class _WaiterOrderScreenState extends State<WaiterOrderScreen>
                 : hasKitchenOrder
                 ? 'Kitchen status can be tracked separately. You can still request a bill for a confirmed order.'
                 : 'Start: select a table, add or remove menu items, then place the order.',
-            style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+            maxLines: compact ? 1 : 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: compact ? 11 : 12, color: Colors.grey.shade700),
           ),
-          const SizedBox(height: 10),
+          SizedBox(height: compact ? 6 : 10),
           Align(
             alignment: Alignment.centerLeft,
             child: ElevatedButton.icon(
@@ -2422,6 +2469,8 @@ class _WaiterOrderScreenState extends State<WaiterOrderScreen>
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppColors.primary,
                 foregroundColor: Colors.white,
+                visualDensity: compact ? VisualDensity.compact : VisualDensity.standard,
+                padding: EdgeInsets.symmetric(horizontal: 14, vertical: compact ? 8 : 12),
               ),
             ),
           ),

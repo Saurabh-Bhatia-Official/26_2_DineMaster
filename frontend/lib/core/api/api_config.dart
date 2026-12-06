@@ -36,9 +36,20 @@ class ApiConfig {
   static bool usesAllowedTransport(Uri uri) {
     if (uri.scheme == 'https') return true;
     if (!kDebugMode || kIsWeb || uri.scheme != 'http') return false;
-    return const {'localhost', '127.0.0.1', '::1'}.contains(
-      uri.host.toLowerCase(),
-    );
+    final host = uri.host.toLowerCase();
+    if (const {'localhost', '127.0.0.1', '::1'}.contains(host)) return true;
+
+    // Permit a developer's phone to reach a backend on the same private LAN.
+    // This exception is limited to native debug builds; release and web builds
+    // still require HTTPS.
+    final octets = host.split('.').map(int.tryParse).toList();
+    if (octets.length != 4 || octets.any((part) => part == null)) return false;
+    final a = octets[0]!;
+    final b = octets[1]!;
+    final isPrivateLan = a == 10 ||
+        (a == 172 && b >= 16 && b <= 31) ||
+        (a == 192 && b == 168);
+    return isPrivateLan;
   }
 
   /// Default backend URL depending on the current execution environment.

@@ -3,6 +3,8 @@ import 'package:intl/intl.dart';
 import 'package:dine_master/core/theme/app_colors.dart';
 import 'dart:math';
 import '../core/database/database_helper.dart';
+import '../services/dashboard_activity.dart';
+import '../widgets/app_loaders.dart';
 
 class AnalyticsScreen extends StatefulWidget {
   const AnalyticsScreen({super.key});
@@ -33,12 +35,14 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
   @override
   void initState() {
     super.initState();
+    DashboardActivity.register('/dashboard/analytics', _loadAnalyticsData);
     _tabController = TabController(length: 4, vsync: this);
     _loadAnalyticsData();
   }
 
   @override
   void dispose() {
+    DashboardActivity.unregister('/dashboard/analytics');
     _tabController.dispose();
     super.dispose();
   }
@@ -149,9 +153,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
   Widget build(BuildContext context) {
     if (_isLoading) {
       return const Scaffold(
-        body: Center(
-          child: CircularProgressIndicator(color: AppColors.primary),
-        ),
+        body: AppPageSkeleton(type: AppSkeletonType.dashboard),
       );
     }
 

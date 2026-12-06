@@ -1,7 +1,9 @@
+import '../widgets/app_feedback.dart';
 import 'dart:convert';
 import '../core/platform/io.dart';
 import '../core/platform/video_file_controller.dart';
 import 'package:flutter/material.dart';
+import '../widgets/app_loaders.dart';
 import 'package:dine_master/core/theme/app_colors.dart';
 import 'package:file_picker/file_picker.dart' as fp;
 import 'package:video_player/video_player.dart';
@@ -204,9 +206,10 @@ class _RecipeManagementScreenState extends State<RecipeManagementScreen> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
+        AppFeedback.showSnackBar(
           context,
-        ).showSnackBar(SnackBar(content: Text('Could not load recipe: $e')));
+          SnackBar(content: Text('Could not load recipe: $e')),
+        );
       }
     } finally {
       if (mounted) {
@@ -334,7 +337,7 @@ class _RecipeManagementScreenState extends State<RecipeManagementScreen> {
         if (mounted) Navigator.pop(context, true);
       } catch (e) {
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
+          AppFeedback.showSnackBar(context, 
             SnackBar(content: Text('Could not save recipe: $e')),
           );
         }
@@ -402,7 +405,7 @@ class _RecipeManagementScreenState extends State<RecipeManagementScreen> {
         ],
       ),
       body: _isLoading
-          ? const Center(child: CircularProgressIndicator())
+          ? const AppPageSkeleton(type: AppSkeletonType.form)
           : Form(
               key: _formKey,
               child: isDesktop ? _buildDesktopLayout() : _buildMobileLayout(),
@@ -678,7 +681,7 @@ class _RecipeManagementScreenState extends State<RecipeManagementScreen> {
                   child: const Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      CircularProgressIndicator(),
+                      AppDotsLoader(),
                       SizedBox(height: 8),
                       Text(
                         'Initializing video player...',

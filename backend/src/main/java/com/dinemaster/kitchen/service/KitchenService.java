@@ -3,6 +3,7 @@ package com.dinemaster.kitchen.service;
 import com.dinemaster.kitchen.entity.Kot;
 import com.dinemaster.diningtable.service.TableWorkflowService;
 import com.dinemaster.kitchen.repository.KotRepository;
+import com.dinemaster.notification.NotificationRepository;
 import com.dinemaster.orders.entity.OrderItem;
 import com.dinemaster.orders.repository.OrderItemRepository;
 import com.dinemaster.orders.service.OrderAuditService;
@@ -30,15 +31,17 @@ public class KitchenService {
     private final KitchenEventService events;
     private final JdbcTemplate jdbc;
     private final TableWorkflowService tableWorkflow;
+    private final NotificationRepository notifications;
     private final int delayThresholdMinutes;
 
     public KitchenService(KotRepository kots, OrderItemRepository items, UserRepository users,
             UserBranchRepository userBranches, OrderAuditService audit, KitchenEventService events,
-            JdbcTemplate jdbc, TableWorkflowService tableWorkflow,
+            JdbcTemplate jdbc, TableWorkflowService tableWorkflow, NotificationRepository notifications,
             @Value("${dinemaster.kitchen.delay-threshold-minutes:15}") int delayThresholdMinutes) {
         this.kots = kots; this.items = items; this.users = users; this.userBranches = userBranches;
         this.audit = audit; this.events = events; this.jdbc = jdbc;
         this.tableWorkflow = tableWorkflow;
+        this.notifications = notifications;
         this.delayThresholdMinutes = Math.max(1, delayThresholdMinutes);
     }
 
@@ -73,6 +76,16 @@ public class KitchenService {
         if (to.equals("READY")) item.setReadyAt(now);
         item.setStatus(to);
         items.saveAndFlush(item);
+        if (to.equals("READY") && items.findByKot_Id(kotId).stream()
+                .allMatch(line -> "READY".equalsIgnoreCase(line.getStatus())
+                        || "CANCELLED".equalsIgnoreCase(line.getStatus()))) {
+            var order = kot.getOrder();
+            notifications.createForRoles(order.getRestaurant().getTenantId(), kot.getBranchId(),
+                    java.util.List.of("WAITER", "CASHIER"), "KOT_READY", "Kitchen order ready",
+                    "KOT " + kot.getKotNumber() + " is ready"
+                            + (order.getOrderNo() == null ? "" : " for Order " + order.getOrderNo()),
+                    "KOT", kotId);
+        }
         audit.transition(kot.getOrder().getId(), "ITEM", item.getId(), from, to, actor.getId(),
                 manager && !chef && !waiter ? actor.getId() : null, reason, null);
         Map<String, Object> payload = Map.of("kotId", kotId, "itemId", itemId, "orderId", kot.getOrder().getId(),
@@ -135,6 +148,10 @@ public class KitchenService {
         jdbc.update("INSERT INTO kitchen_delays(kot_id, reason, minutes, recorded_by) VALUES (?, ?, ?, ?)",
                 kotId, reason.trim(), minutes, actor.getId());
         kot.setDelayReason(reason.trim()); kots.save(kot);
+        var order = kot.getOrder();
+        notifications.createForRoles(order.getRestaurant().getTenantId(), kot.getBranchId(),
+                java.util.List.of("WAITER", "MANAGER", "OWNER"), "KOT_DELAYED", "Kitchen order delayed",
+                "KOT " + kot.getKotNumber() + " is delayed: " + reason.trim(), "KOT", kotId);
         Map<String, Object> payload = Map.of("kotId", kotId, "minutes", minutes, "reason", reason.trim(), "by", actor.getId());
         events.publishAfterCommit(kot.getBranchId(), kot.getStationKey(), "kot.delay_alert", payload);
         audit.event(kot.getOrder().getId(), "kot.delay_reason_recorded", payload);

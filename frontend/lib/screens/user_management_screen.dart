@@ -1,3 +1,4 @@
+import '../widgets/app_feedback.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -8,6 +9,8 @@ import '../models/user_model.dart';
 import '../repositories/restaurant_repository.dart';
 import '../repositories/user_repository.dart';
 import '../services/sync_service.dart';
+import '../services/dashboard_activity.dart';
+import '../widgets/app_loaders.dart';
 import '../services/backend_api_client.dart';
 import 'package:dine_master/core/theme/app_colors.dart';
 
@@ -36,13 +39,18 @@ class _UserManagementScreenState extends State<UserManagementScreen>
   void initState() {
     super.initState();
 
+    DashboardActivity.register('/dashboard/user_management', () {
+      _loadUsers();
+      _loadBranches();
+    });
     _tabController = TabController(length: 3, vsync: this);
     _loadUsers();
     _loadBranches();
 
     // Keep existing synchronization behavior on supported platforms.
     _syncSubscription = SyncService.instance.syncEvents.listen((event) {
-      if (mounted) {
+      if (mounted &&
+          DashboardActivity.isActive('/dashboard/user_management')) {
         _loadUsers();
       }
     });
@@ -50,6 +58,7 @@ class _UserManagementScreenState extends State<UserManagementScreen>
 
   @override
   void dispose() {
+    DashboardActivity.unregister('/dashboard/user_management');
     _tabController.dispose();
     _syncSubscription?.cancel();
     super.dispose();
@@ -242,7 +251,7 @@ class _UserManagementScreenState extends State<UserManagementScreen>
                           } catch (e) {
                             setDialogState(() => saving = false);
                             if (context.mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
+                              AppFeedback.showSnackBar(context, 
                                 SnackBar(
                                   content: Text(
                                     'Could not save permissions: $e',
@@ -256,7 +265,7 @@ class _UserManagementScreenState extends State<UserManagementScreen>
                       ? const SizedBox(
                           width: 18,
                           height: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2),
+                          child: AppDotsLoader(size: 5),
                         )
                       : const Text('Save'),
                 ),
@@ -267,7 +276,7 @@ class _UserManagementScreenState extends State<UserManagementScreen>
       );
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
+        AppFeedback.showSnackBar(context, 
           SnackBar(content: Text('Could not load role permissions: $e')),
         );
       }
@@ -506,7 +515,7 @@ class _UserManagementScreenState extends State<UserManagementScreen>
                     }
                     if (selectedBranchIds.isEmpty && _branches.isNotEmpty) {
                       if (dialogContext.mounted) {
-                        ScaffoldMessenger.of(dialogContext).showSnackBar(
+                        AppFeedback.showSnackBar(dialogContext, 
                           const SnackBar(
                             content: Text('Assign at least one branch'),
                           ),
@@ -585,7 +594,7 @@ class _UserManagementScreenState extends State<UserManagementScreen>
                         ? 1
                         : 2;
                     _tabController.animateTo(targetTab);
-                    ScaffoldMessenger.of(context).showSnackBar(
+                    AppFeedback.showSnackBar(context, 
                       SnackBar(content: Text('Employee added under $normalizedRole')),
                     );
                   }
@@ -593,7 +602,7 @@ class _UserManagementScreenState extends State<UserManagementScreen>
                   debugPrint('Error saving user: $e');
 
                   if (dialogContext.mounted) {
-                    ScaffoldMessenger.of(dialogContext).showSnackBar(
+                    AppFeedback.showSnackBar(dialogContext, 
                       SnackBar(content: Text('Unable to save employee: $e')),
                     );
                   }
@@ -648,7 +657,7 @@ class _UserManagementScreenState extends State<UserManagementScreen>
                 debugPrint('Error deleting user: $e');
 
                 if (dialogContext.mounted) {
-                  ScaffoldMessenger.of(dialogContext).showSnackBar(
+                  AppFeedback.showSnackBar(dialogContext, 
                     SnackBar(content: Text('Unable to delete employee: $e')),
                   );
                 }
@@ -671,7 +680,7 @@ class _UserManagementScreenState extends State<UserManagementScreen>
       await _loadUsers();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
+        AppFeedback.showSnackBar(context, 
           SnackBar(content: Text('Could not reactivate staff: $e')),
         );
       }
@@ -721,7 +730,7 @@ class _UserManagementScreenState extends State<UserManagementScreen>
         reason: reasonController.text,
       );
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
+        AppFeedback.showSnackBar(context, 
           const SnackBar(
             content: Text(
               'Temporary password set; staff must change it at next login.',
@@ -731,9 +740,10 @@ class _UserManagementScreenState extends State<UserManagementScreen>
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
+        AppFeedback.showSnackBar(
           context,
-        ).showSnackBar(SnackBar(content: Text('Could not reset password: $e')));
+          SnackBar(content: Text('Could not reset password: $e')),
+        );
       }
     }
   }
@@ -789,7 +799,7 @@ class _UserManagementScreenState extends State<UserManagementScreen>
                     await _loadUsers();
                   } catch (e) {
                     if (mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
+                      AppFeedback.showSnackBar(context, 
                         SnackBar(
                           content: Text('Could not revoke sessions: $e'),
                         ),
@@ -808,7 +818,7 @@ class _UserManagementScreenState extends State<UserManagementScreen>
       );
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
+        AppFeedback.showSnackBar(context, 
           SnackBar(content: Text('Could not load staff records: $e')),
         );
       }
@@ -1149,9 +1159,7 @@ class _UserManagementScreenState extends State<UserManagementScreen>
         ),
       ),
       body: _isLoading
-          ? const Center(
-              child: CircularProgressIndicator(color: AppColors.primary),
-            )
+          ? const AppPageSkeleton(type: AppSkeletonType.list)
           : Column(
               children: [
                 Padding(

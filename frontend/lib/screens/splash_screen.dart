@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import '../widgets/app_loaders.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -134,14 +135,7 @@ class _SplashScreenState extends State<SplashScreen> {
 
             const SizedBox(height: 48),
 
-            const SizedBox(
-              width: 28,
-              height: 28,
-              child: CircularProgressIndicator(
-                strokeWidth: 2.5,
-                valueColor: AlwaysStoppedAnimation<Color>(AppColors.primary),
-              ),
-            ).animate().fadeIn(delay: 500.ms),
+            const AppDotsLoader(size: 8).animate().fadeIn(delay: 500.ms),
 
             const SizedBox(height: 16),
 

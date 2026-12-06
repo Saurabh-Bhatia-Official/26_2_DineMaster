@@ -1,4 +1,5 @@
-﻿import '../core/platform/video_file_controller.dart';
+import '../widgets/app_feedback.dart';
+import '../core/platform/video_file_controller.dart';
 
 import 'package:dine_master/core/theme/app_colors.dart';
 
@@ -23,6 +24,7 @@ import '../models/table_model.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../services/sync_service.dart';
+import '../services/dashboard_activity.dart';
 import '../widgets/searchable_dropdown.dart';
 
 import 'package:pdf/pdf.dart';
@@ -31,6 +33,7 @@ import 'package:printing/printing.dart';
 
 import 'pdf_preview_screen.dart';
 import '../widgets/pos_item_card.dart';
+import '../widgets/app_loaders.dart';
 
 class PosScreen extends StatefulWidget {
   final int? reopenOrderId;
@@ -92,6 +95,11 @@ class _PosScreenState extends State<PosScreen>
   @override
   void initState() {
     super.initState();
+    DashboardActivity.register('/dashboard/pos', () {
+      _loadProducts();
+      _loadTables();
+      _loadActiveOrders();
+    });
     _posTabController = TabController(length: 2, vsync: this);
     _loadProducts().then((_) {
       if (widget.reopenOrderId != null) {
@@ -116,7 +124,7 @@ class _PosScreenState extends State<PosScreen>
     _loadActiveOrders();
 
     _syncSubscription = SyncService.instance.syncEvents.listen((event) {
-      if (mounted) {
+      if (mounted && DashboardActivity.isActive('/dashboard/pos')) {
         _loadTables();
         _loadActiveOrders();
       }
@@ -125,6 +133,7 @@ class _PosScreenState extends State<PosScreen>
 
   @override
   void dispose() {
+    DashboardActivity.unregister('/dashboard/pos');
     _posTabController.dispose();
     _customerNameController.dispose();
     _customerPhoneController.dispose();
@@ -610,7 +619,7 @@ class _PosScreenState extends State<PosScreen>
     if (await _useBackendApi()) {
       if (_editingOrderId != null) {
         if (_selectedPaymentType == 'Split') {
-          ScaffoldMessenger.of(context).showSnackBar(
+          AppFeedback.showSnackBar(context, 
             const SnackBar(
               content: Text('Split payment is not available for backend orders yet.'),
             ),
@@ -624,13 +633,13 @@ class _PosScreenState extends State<PosScreen>
             _selectedPaymentType.trim().toUpperCase().replaceAll(' ', '_'),
           );
           if (!mounted) return;
-          ScaffoldMessenger.of(context).showSnackBar(
+          AppFeedback.showSnackBar(context, 
             const SnackBar(content: Text('Payment completed successfully.')),
           );
           context.go('/dashboard/waiter_order');
         } catch (error) {
           if (!mounted) return;
-          ScaffoldMessenger.of(context).showSnackBar(
+          AppFeedback.showSnackBar(context, 
             SnackBar(content: Text('Payment failed: $error')),
           );
         }
@@ -1035,7 +1044,7 @@ class _PosScreenState extends State<PosScreen>
     String? customerPhone,
   }) async {
     if (_discountAmount > 0 && _discountRemark.trim().isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
+      AppFeedback.showSnackBar(context, 
         const SnackBar(content: Text('Add a remark for the discount first.')),
       );
       return;
@@ -1179,13 +1188,13 @@ class _PosScreenState extends State<PosScreen>
         onSuccess();
         await _loadActiveOrders();
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
+          AppFeedback.showSnackBar(context, 
             const SnackBar(content: Text('Order cancelled.')),
           );
         }
       } catch (error) {
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
+          AppFeedback.showSnackBar(context, 
             SnackBar(content: Text('Could not cancel order: $error')),
           );
         }
@@ -1350,7 +1359,7 @@ class _PosScreenState extends State<PosScreen>
                 content: loading
                     ? const SizedBox(
                         height: 200,
-                        child: Center(child: CircularProgressIndicator()),
+                        child: Center(child: AppDotsLoader()),
                       )
                     : SizedBox(
                         width: 600,
@@ -1465,7 +1474,7 @@ class _PosScreenState extends State<PosScreen>
                                                     ],
                                                   ),
                                                   subtitle: Text(
-                                                    'Chef: ${kot['chef_name'] ?? 'Unassigned'} • Est: ${kot['estimated_time'] ?? 15} mins' +
+                                                    'Chef: ${kot['chef_name'] ?? 'Unassigned'} � Est: ${kot['estimated_time'] ?? 15} mins' +
                                                         (kot['delay_reason'] !=
                                                                 null
                                                             ? '\nDelay: ${kot['delay_reason']}'
@@ -1779,7 +1788,7 @@ class _PosScreenState extends State<PosScreen>
                                     ),
                                     subtitle: Text(
                                       'Customer: ${order['customer_name'] ?? 'N/A'}\n'
-                                      'Amount: ₹${(order['total_amount'] as num? ?? 0).toDouble().toStringAsFixed(2)} | ${_formatOrderTime(order['order_time'])}',
+                                      'Amount: ?${(order['total_amount'] as num? ?? 0).toDouble().toStringAsFixed(2)} | ${_formatOrderTime(order['order_time'])}',
                                     ),
                                     isThreeLine: true,
                                     trailing: Row(
@@ -1951,7 +1960,7 @@ class _PosScreenState extends State<PosScreen>
                     ),
                     const SizedBox(width: 6),
                     Text(
-                      'Exact Balance Covered! (₹${totalEntered.toStringAsFixed(2)})',
+                      'Exact Balance Covered! (?${totalEntered.toStringAsFixed(2)})',
                       style: const TextStyle(
                         color: Colors.green,
                         fontWeight: FontWeight.bold,
@@ -1967,7 +1976,7 @@ class _PosScreenState extends State<PosScreen>
                     const Icon(Icons.info, color: Colors.orange, size: 18),
                     const SizedBox(width: 6),
                     Text(
-                      'Partial Payment: ₹${totalEntered.toStringAsFixed(2)} (Due: ₹${(remainingBalance - totalEntered).toStringAsFixed(2)})',
+                      'Partial Payment: ?${totalEntered.toStringAsFixed(2)} (Due: ?${(remainingBalance - totalEntered).toStringAsFixed(2)})',
                       style: const TextStyle(
                         color: Colors.orange,
                         fontWeight: FontWeight.bold,
@@ -1983,7 +1992,7 @@ class _PosScreenState extends State<PosScreen>
                     const Icon(Icons.warning, color: Colors.amber, size: 18),
                     const SizedBox(width: 6),
                     Text(
-                      'Overpaid: Change Due ₹${diff.toStringAsFixed(2)}',
+                      'Overpaid: Change Due ?${diff.toStringAsFixed(2)}',
                       style: const TextStyle(
                         color: Colors.amber,
                         fontWeight: FontWeight.bold,
@@ -2039,7 +2048,7 @@ class _PosScreenState extends State<PosScreen>
                                       style: TextStyle(fontSize: 14),
                                     ),
                                     Text(
-                                      '₹${totalBill.toStringAsFixed(2)}',
+                                      '?${totalBill.toStringAsFixed(2)}',
                                       style: const TextStyle(
                                         fontSize: 14,
                                         fontWeight: FontWeight.bold,
@@ -2061,7 +2070,7 @@ class _PosScreenState extends State<PosScreen>
                                         ),
                                       ),
                                       Text(
-                                        '-₹${alreadyPaid.toStringAsFixed(2)}',
+                                        '-?${alreadyPaid.toStringAsFixed(2)}',
                                         style: const TextStyle(
                                           fontSize: 14,
                                           color: Colors.green,
@@ -2084,7 +2093,7 @@ class _PosScreenState extends State<PosScreen>
                                       ),
                                     ),
                                     Text(
-                                      '₹${remainingBalance.toStringAsFixed(2)}',
+                                      '?${remainingBalance.toStringAsFixed(2)}',
                                       style: const TextStyle(
                                         fontSize: 15,
                                         fontWeight: FontWeight.bold,
@@ -2292,7 +2301,7 @@ class _PosScreenState extends State<PosScreen>
                               orderId,
                               finalStatus,
                               notes:
-                                  'Split / Partial payment processed. Paid: ₹${totalPaid.toStringAsFixed(2)} / ₹${totalBill.toStringAsFixed(2)}.',
+                                  'Split / Partial payment processed. Paid: ?${totalPaid.toStringAsFixed(2)} / ?${totalBill.toStringAsFixed(2)}.',
                             );
 
                             Navigator.pop(context);
@@ -2474,7 +2483,7 @@ class _PosScreenState extends State<PosScreen>
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'Total: ₹${total.toStringAsFixed(2)}',
+                              'Total: ?${total.toStringAsFixed(2)}',
                               style: TextStyle(
                                 fontSize: 13,
                                 fontWeight: hasPaidPartial
@@ -2484,14 +2493,14 @@ class _PosScreenState extends State<PosScreen>
                             ),
                             if (hasPaidPartial) ...[
                               Text(
-                                'Paid: ₹${paid.toStringAsFixed(2)}',
+                                'Paid: ?${paid.toStringAsFixed(2)}',
                                 style: const TextStyle(
                                   fontSize: 11,
                                   color: Colors.green,
                                 ),
                               ),
                               Text(
-                                'Due: ₹${due.toStringAsFixed(2)}',
+                                'Due: ?${due.toStringAsFixed(2)}',
                                 style: const TextStyle(
                                   fontSize: 12,
                                   color: Colors.red,
@@ -2773,7 +2782,7 @@ class _PosScreenState extends State<PosScreen>
           // Products Grid
           Expanded(
             child: _isLoading
-                ? const Center(child: CircularProgressIndicator())
+                ? const AppPageSkeleton(type: AppSkeletonType.grid)
                 : _filteredProducts.isEmpty
                 ? const Center(child: Text('No products found'))
                 : GridView.builder(
@@ -2890,7 +2899,7 @@ class _PosScreenState extends State<PosScreen>
               border: Border.all(color: Colors.green.shade100),
             ),
             child: Text(
-              'STEP 4 · COLLECT PAYMENT\nOrder #$_editingOrderId bill is requested. Confirm the amount below, choose Cash, UPI, or Card, then press Complete Payment.',
+              'STEP 4 � COLLECT PAYMENT\nOrder #$_editingOrderId bill is requested. Confirm the amount below, choose Cash, UPI, or Card, then press Complete Payment.',
               style: const TextStyle(fontSize: 12, height: 1.4),
             ),
           )
@@ -2903,7 +2912,7 @@ class _PosScreenState extends State<PosScreen>
               borderRadius: BorderRadius.circular(10),
             ),
             child: const Text(
-              'POS DIRECT SALE · Add products, choose a payment method, and press Pay & Settle. For a waiter order, open it from Active Orders after a bill is requested.',
+              'POS DIRECT SALE � Add products, choose a payment method, and press Pay & Settle. For a waiter order, open it from Active Orders after a bill is requested.',
               style: TextStyle(fontSize: 12, height: 1.4),
             ),
           ),
@@ -3131,7 +3140,7 @@ class _PosScreenState extends State<PosScreen>
                                     overflow: TextOverflow.ellipsis,
                                   ),
                                   Text(
-                                    '₹${product.price} each',
+                                    '?${product.price} each',
                                     style: TextStyle(
                                       fontSize: 11,
                                       color: Colors.grey.shade600,
@@ -3155,7 +3164,7 @@ class _PosScreenState extends State<PosScreen>
                                         ),
                                       ),
                                       child: Text(
-                                        '📝 ${item['notes']}',
+                                        '?? ${item['notes']}',
                                         style: TextStyle(
                                           fontSize: 10,
                                           color: AppColors
@@ -3199,7 +3208,7 @@ class _PosScreenState extends State<PosScreen>
                             ),
                             const SizedBox(width: 8),
                             Text(
-                              '₹${(product.price * qty).toStringAsFixed(0)}',
+                              '?${(product.price * qty).toStringAsFixed(0)}',
                               style: const TextStyle(
                                 fontWeight: FontWeight.bold,
                                 fontSize: 13,
@@ -3219,12 +3228,12 @@ class _PosScreenState extends State<PosScreen>
           padding: EdgeInsets.symmetric(horizontal: 16, vertical: compact ? 4 : 10),
           child: Column(
             children: [
-              _buildBillRow('Subtotal', '₹${subtotal.toStringAsFixed(2)}'),
+              _buildBillRow('Subtotal', '?${subtotal.toStringAsFixed(2)}'),
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Text(
-                    'Discount (${_discountType == 'Percentage' ? '${_discountAmount}%' : '₹${_discountAmount}'})',
+                    'Discount (${_discountType == 'Percentage' ? '${_discountAmount}%' : '?${_discountAmount}'})',
                     style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
                   ),
                   TextButton.icon(
@@ -3242,11 +3251,11 @@ class _PosScreenState extends State<PosScreen>
                   ),
                 ],
               ),
-              _buildBillRow('GST', '₹${tax.toStringAsFixed(2)}'),
+              _buildBillRow('GST', '?${tax.toStringAsFixed(2)}'),
               const Divider(height: 8),
               _buildBillRow(
                 'Total Amount',
-                '₹${total.toStringAsFixed(2)}',
+                '?${total.toStringAsFixed(2)}',
                 isTotal: true,
               ),
               SizedBox(height: compact ? 5 : 12),
@@ -3458,7 +3467,7 @@ class _PosScreenState extends State<PosScreen>
               onPressed: () {
                 final amount = double.tryParse(controller.text) ?? 0.0;
                 if (amount > 0 && remarkController.text.trim().isEmpty) {
-                  ScaffoldMessenger.of(context).showSnackBar(
+                  AppFeedback.showSnackBar(context, 
                     const SnackBar(content: Text('Enter a discount remark.')),
                   );
                   return;
@@ -3495,7 +3504,7 @@ class _PosScreenState extends State<PosScreen>
             ),
             const SizedBox(height: 8),
             Text(
-              'Price: ₹${product.price}',
+              'Price: ?${product.price}',
               style: const TextStyle(
                 fontWeight: FontWeight.bold,
                 color: AppColors.primary,
@@ -3594,7 +3603,7 @@ class _PosScreenState extends State<PosScreen>
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           const Text(
-                            '• ',
+                            '� ',
                             style: TextStyle(
                               fontWeight: FontWeight.bold,
                               color: AppColors.primary,
@@ -3704,7 +3713,7 @@ class _PosScreenState extends State<PosScreen>
   void _showVideoTutorialDialog(String path, String productName) {
     final controller = createVideoControllerFromPath(path);
     if (controller == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
+      AppFeedback.showSnackBar(context, 
         const SnackBar(
           content: Text('Local video playback is unavailable on Web.'),
         ),
@@ -3746,7 +3755,7 @@ class _PosScreenState extends State<PosScreen>
                     )
                   : const SizedBox(
                       height: 200,
-                      child: Center(child: CircularProgressIndicator()),
+                      child: Center(child: AppDotsLoader(size: 5)),
                     ),
             ),
             actions: [

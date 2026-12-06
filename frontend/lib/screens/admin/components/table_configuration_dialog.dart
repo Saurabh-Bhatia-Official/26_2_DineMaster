@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:dine_master/core/theme/app_colors.dart';
 import '../../../core/database/database_helper.dart';
+import '../../../widgets/app_loaders.dart';
 
 class TableConfigurationDialog extends StatefulWidget {
   const TableConfigurationDialog({super.key});
@@ -135,7 +136,7 @@ class _TableConfigurationDialogState extends State<TableConfigurationDialog> wit
             const SizedBox(height: 16),
             Expanded(
               child: _isLoading
-                  ? const Center(child: CircularProgressIndicator())
+                  ? const Center(child: AppDotsLoader())
                   : TabBarView(
                       controller: _tabController,
                       children: [

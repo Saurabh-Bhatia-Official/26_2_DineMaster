@@ -1,3 +1,4 @@
+import '../widgets/app_feedback.dart';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -9,6 +10,8 @@ import '../repositories/product_repository.dart';
 import '../models/product_model.dart';
 import '../services/backend_api_client.dart';
 import '../widgets/food_attributes_badge.dart';
+import '../services/dashboard_activity.dart';
+import '../widgets/app_loaders.dart';
 
 class MenuCardScreen extends StatefulWidget {
   const MenuCardScreen({super.key});
@@ -27,7 +30,14 @@ class _MenuCardScreenState extends State<MenuCardScreen> {
   @override
   void initState() {
     super.initState();
+    DashboardActivity.register('/dashboard/menu_card', _loadProducts);
     _loadProducts();
+  }
+
+  @override
+  void dispose() {
+    DashboardActivity.unregister('/dashboard/menu_card');
+    super.dispose();
   }
 
   Future<void> _loadProducts() async {
@@ -92,7 +102,7 @@ class _MenuCardScreenState extends State<MenuCardScreen> {
       debugPrint('Could not load menu card products: $error');
       if (!mounted) return;
       setState(() => _isLoading = false);
-      ScaffoldMessenger.of(context).showSnackBar(
+      AppFeedback.showSnackBar(context, 
         SnackBar(content: Text('Could not load menu: $error')),
       );
     }
@@ -188,7 +198,7 @@ class _MenuCardScreenState extends State<MenuCardScreen> {
           _buildLegend(),
           Expanded(
             child: _isLoading
-                ? const Center(child: CircularProgressIndicator(color: AppColors.primary))
+                ? const AppPageSkeleton(type: AppSkeletonType.grid)
                 : filtered.isEmpty
                     ? const Center(child: Text('No products found matching your filter'))
                     : LayoutBuilder(

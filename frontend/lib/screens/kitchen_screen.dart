@@ -1,3 +1,4 @@
+import '../widgets/app_feedback.dart';
 import 'package:flutter/material.dart';
 import '../core/database/database_helper.dart';
 import '../core/api/api_mode.dart';
@@ -8,6 +9,8 @@ import 'package:intl/intl.dart';
 import 'dart:async';
 
 import '../services/sync_service.dart';
+import '../services/dashboard_activity.dart';
+import '../widgets/app_loaders.dart';
 
 class KitchenScreen extends StatefulWidget {
   const KitchenScreen({super.key});
@@ -42,23 +45,27 @@ class _KitchenScreenState extends State<KitchenScreen> {
   @override
   void initState() {
     super.initState();
+    DashboardActivity.register('/dashboard/kitchen', () => _loadKOTs(silent: true));
     _loadKOTs();
 
     // Live WebSocket synchronization
     _syncSubscription = SyncService.instance.syncEvents.listen((event) {
-      if (mounted) {
+      if (mounted && DashboardActivity.isActive('/dashboard/kitchen')) {
         _loadKOTs(silent: true);
       }
     });
 
     // Safety fallback poll every 10 seconds
     _refreshTimer = Timer.periodic(const Duration(seconds: 10), (_) {
-      _loadKOTs(silent: true);
+      if (DashboardActivity.isActive('/dashboard/kitchen')) {
+        _loadKOTs(silent: true);
+      }
     });
   }
 
   @override
   void dispose() {
+    DashboardActivity.unregister('/dashboard/kitchen');
     _refreshTimer?.cancel();
     _syncSubscription?.cancel();
     super.dispose();
@@ -372,7 +379,7 @@ class _KitchenScreenState extends State<KitchenScreen> {
     } catch (e) {
       debugPrint('Could not update KOT $kotId: $e');
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
+        AppFeedback.showSnackBar(context, 
           SnackBar(content: Text('Could not update kitchen ticket: $e')),
         );
       }
@@ -790,7 +797,7 @@ class _KitchenScreenState extends State<KitchenScreen> {
         ],
       ),
       body: _isLoading
-          ? const Center(child: CircularProgressIndicator())
+          ? const AppPageSkeleton(type: AppSkeletonType.list)
           : Column(
               children: [
                 // Top Live Analytics Dashboard Panel

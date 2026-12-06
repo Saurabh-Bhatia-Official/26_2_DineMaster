@@ -52,6 +52,7 @@ public class EdgeSyncService {
             if (!"UPSERT".equals(change.operation())) { outcome = "REJECTED"; detail = "UNSUPPORTED_OPERATION"; }
             else if ("orders".equals(change.entityType())) { outcome = upsertOrder(host, change); detail = outcome.equals("ACCEPTED") ? "" : "ORDER_CONFLICT_OR_INVALID"; }
             else if ("order_items".equals(change.entityType())) { outcome = upsertOrderItem(host, change); detail = outcome.equals("ACCEPTED") ? "" : "ITEM_DEPENDENCY_OR_VERSION_CONFLICT"; }
+            else if ("kot".equals(change.entityType())) { outcome = upsertKot(host, change); detail = outcome.equals("ACCEPTED") ? "" : "KOT_DEPENDENCY_OR_VERSION_CONFLICT"; }
             else { outcome = "REJECTED"; detail = "ENTITY_NOT_ALLOWED"; }
         } catch (IllegalArgumentException invalid) {
             outcome = "REJECTED"; detail = "PAYLOAD_INVALID";
@@ -66,37 +67,75 @@ public class EdgeSyncService {
         Map<String, Object> p = change.payload(); requirePayloadIdentity(change, p);
         long version = positiveLong(p.get("version"));
         String status = string(p.get("status"), "Pending", 30);
-        if (!List.of("Pending", "Received").contains(status)) return "REJECTED";
+        if (!List.of("Pending", "Received", "Sent to Kitchen", "Preparing", "Ready", "Served", "Held", "Confirmed", "Cancelled", "Canceled").contains(status)) return "REJECTED";
         BigDecimal discount = decimalOrZero(p.get("discount_amount"));
         if (discount.signum() < 0 || discount.scale() > 2) return "REJECTED";
+        Long tableId = null;
+        if (p.get("table_sync_id") != null) {
+            UUID tableSyncId = uuid(p.get("table_sync_id"));
+            var tables = jdbc.query("select id from tables where sync_id=? and restaurant_id=? and is_active=true",
+                    (rs, n) -> rs.getLong(1), tableSyncId, host.branchId());
+            if (tables.isEmpty()) return "REJECTED";
+            tableId = tables.get(0);
+        }
         UUID syncId = change.entitySyncId();
-        var existing = jdbc.query("select id,version,tenant_id,restaurant_id from orders where sync_id=? for update",
-                (rs, n) -> new Existing(rs.getLong("id"), rs.getLong("version"), rs.getLong("tenant_id"), rs.getLong("restaurant_id")), syncId);
+        var existing = jdbc.query("select id,version,tenant_id,restaurant_id,status,table_id from orders where sync_id=? for update",
+                (rs, n) -> new Existing(rs.getLong("id"), rs.getLong("version"), rs.getLong("tenant_id"), rs.getLong("restaurant_id"),
+                        rs.getString("status"), (Long) rs.getObject("table_id")), syncId);
         if (existing.isEmpty()) {
             String orderNo = "E-" + syncId;
-            jdbc.update("insert into orders(sync_id,tenant_id,restaurant_id,order_no,total_amount,subtotal,discount_amount,"
+            jdbc.update("insert into orders(sync_id,tenant_id,restaurant_id,table_id,order_no,total_amount,subtotal,discount_amount,"
                     + "tax_amount,round_off,discount_type,discount_value,parked,status,type,order_time,notes,channel,payment_status,"
-                    + "customer_name,customer_phone,guest_count,version) values (?,?,?, ?,0,0,?,0,0,'FLAT',?,false,?,?,?,?,'STAFF','Unpaid',?,?,?,?)",
-                    syncId, host.tenantId(), host.branchId(), orderNo, discount, discount, status,
+                    + "customer_name,customer_phone,guest_count,version) values (?,?,?,?,?,0,0,?,0,0,'FLAT',?,false,?,?,?,?,'STAFF','Unpaid',?,?,?,?)",
+                    syncId, host.tenantId(), host.branchId(), tableId, orderNo, discount, discount, status,
                     string(p.get("type"), "Takeaway", 30), date(p.get("order_time")), nullableString(p.get("notes"), 2000),
                     nullableString(p.get("customer_name"), 150), nullableString(p.get("customer_phone"), 30),
                     nullableInteger(p.get("guest_count")), version);
             mapIdentity("orders", syncId, nullableLong(p.get("local_id")), host.hostId());
+            refreshTableOccupancy(tableId);
             return "ACCEPTED";
         }
         Existing row = existing.get(0);
         if (row.tenantId != host.tenantId() || row.branchId != host.branchId() || version != row.version + 1) return "CONFLICT";
+        if (!validOrderTransition(row.status, status)) return "REJECTED";
         Money currentMoney = currentMoney(row.id, null);
         if (discount.compareTo(currentMoney.subtotal.add(currentMoney.tax)) > 0) return "REJECTED";
-        int updated = jdbc.update("update orders set discount_amount=?,discount_value=?,total_amount=?,subtotal=?,tax_amount=?,status=?,type=?,order_time=?,"
+        int updated = jdbc.update("update orders set table_id=?,discount_amount=?,discount_value=?,total_amount=?,subtotal=?,tax_amount=?,status=?,type=?,order_time=?,"
                         + "notes=?,customer_name=?,customer_phone=?,guest_count=?,version=version where id=? and tenant_id=? and restaurant_id=? and version=?",
-                discount, discount, currentMoney.subtotal.add(currentMoney.tax).subtract(discount), currentMoney.subtotal,
+                tableId, discount, discount, currentMoney.subtotal.add(currentMoney.tax).subtract(discount), currentMoney.subtotal,
                 currentMoney.tax, status, string(p.get("type"), "Takeaway", 30),
                 date(p.get("order_time")), nullableString(p.get("notes"), 2000), nullableString(p.get("customer_name"), 150),
                 nullableString(p.get("customer_phone"), 30), nullableInteger(p.get("guest_count")), row.id,
                 host.tenantId(), host.branchId(), row.version);
-        if (updated == 1) mapIdentity("orders", syncId, nullableLong(p.get("local_id")), host.hostId());
+        if (updated == 1) {
+            mapIdentity("orders", syncId, nullableLong(p.get("local_id")), host.hostId());
+            refreshTableOccupancy(row.tableId);
+            refreshTableOccupancy(tableId);
+        }
         return updated == 1 ? "ACCEPTED" : "CONFLICT";
+    }
+
+    private boolean validOrderTransition(String from, String to) {
+        if (from.equals(to)) return true;
+        return switch (from) {
+            case "Pending" -> List.of("Received", "Sent to Kitchen", "Preparing", "Held", "Confirmed", "Cancelled", "Canceled").contains(to);
+            case "Received", "Confirmed" -> List.of("Sent to Kitchen", "Preparing", "Ready", "Served", "Held", "Cancelled", "Canceled").contains(to);
+            case "Held" -> List.of("Received", "Sent to Kitchen", "Preparing", "Cancelled", "Canceled").contains(to);
+            case "Sent to Kitchen" -> List.of("Preparing", "Ready", "Served", "Cancelled", "Canceled").contains(to);
+            case "Preparing" -> List.of("Ready", "Served", "Cancelled", "Canceled").contains(to);
+            case "Ready" -> List.of("Served", "Cancelled", "Canceled").contains(to);
+            default -> false;
+        };
+    }
+
+    private void refreshTableOccupancy(Long tableId) {
+        if (tableId == null) return;
+        Integer activeOrders = jdbc.queryForObject("select count(*) from orders where table_id=? and status not in ('Completed','Paid','Cancelled','Canceled','Voided')", Integer.class, tableId);
+        if (activeOrders != null && activeOrders > 0) {
+            jdbc.update("update tables set status='Occupied' where id=? and status in ('Available','Occupied')", tableId);
+        } else {
+            jdbc.update("update tables set status='Available' where id=? and status='Occupied'", tableId);
+        }
     }
 
     private String upsertOrderItem(HostScope host, EdgeSyncChangeRequest change) {
@@ -118,16 +157,26 @@ public class EdgeSyncService {
         Product pRow = product.get(0);
         BigDecimal price = decimal(p.get("price"));
         if (price.compareTo(pRow.price) != 0 || positiveLong(p.get("product_version")) != pRow.version) return "CONFLICT";
-        String status = string(p.get("status"), "Pending", 30);
-        if (!"Pending".equals(status)) return "REJECTED";
+        String status = itemStatus(p.get("status"));
+        Long kotId = null;
+        if (p.get("kot_sync_id") != null) {
+            UUID kotSyncId = uuid(p.get("kot_sync_id"));
+            var kots = jdbc.query("select id from kot where sync_id=? and branch_id=?",
+                    (rs, n) -> rs.getLong(1), kotSyncId, host.branchId());
+            if (kots.isEmpty()) return "REJECTED";
+            kotId = kots.get(0);
+        }
         UUID syncId = change.entitySyncId();
-        var exists = jdbc.query("select id,version,order_id,product_id from order_items where sync_id=? for update",
-                (rs, n) -> new ItemExisting(rs.getLong("id"), rs.getLong("version"), rs.getLong("order_id"), rs.getLong("product_id")), syncId);
+        var exists = jdbc.query("select id,version,order_id,product_id,status from order_items where sync_id=? for update",
+                (rs, n) -> new ItemExisting(rs.getLong("id"), rs.getLong("version"), rs.getLong("order_id"), rs.getLong("product_id"), rs.getString("status")), syncId);
         Long replacingItemId = null;
         if (!exists.isEmpty()) {
             ItemExisting current = exists.get(0);
             if (version != current.version + 1 || current.orderId != order.get(0) || current.productId != pRow.id) return "CONFLICT";
+            if (!validItemTransition(itemStatus(current.status), status)) return "REJECTED";
             replacingItemId = current.id;
+        } else if (!"Pending".equals(status)) {
+            return "REJECTED";
         }
         Money priorMoney = currentMoney(order.get(0), replacingItemId);
         BigDecimal lineSubtotal = price.multiply(BigDecimal.valueOf(quantity)).setScale(2, java.math.RoundingMode.HALF_UP);
@@ -137,18 +186,87 @@ public class EdgeSyncService {
         BigDecimal discount = jdbc.queryForObject("select discount_amount from orders where id=?", BigDecimal.class, order.get(0));
         if (discount.compareTo(subtotal.add(tax)) > 0) return "REJECTED";
         if (exists.isEmpty()) {
-            jdbc.update("insert into order_items(sync_id,order_id,product_id,product_name_snapshot,quantity,price,tax_rate_snapshot,notes,status,station,version) "
-                            + "values (?,?,?,?,?,?,?,?,'Pending',?,?)",
-                    syncId, order.get(0), pRow.id, pRow.name, quantity, price, pRow.gst, nullableString(p.get("notes"), 1000), pRow.station, version);
+            jdbc.update("insert into order_items(sync_id,order_id,product_id,product_name_snapshot,quantity,price,tax_rate_snapshot,notes,status,station,version,kot_id) "
+                            + "values (?,?,?,?,?,?,?,?,?,?,?,?)",
+                    syncId, order.get(0), pRow.id, pRow.name, quantity, price, pRow.gst, nullableString(p.get("notes"), 1000), status, pRow.station, version, kotId);
         } else {
             ItemExisting current = exists.get(0);
-            int updated = jdbc.update("update order_items set quantity=?,price=?,notes=?,version=version where id=? and version=?",
-                    quantity, price, nullableString(p.get("notes"), 1000), current.id, current.version);
+            int updated = jdbc.update("update order_items set quantity=?,price=?,notes=?,status=?,kot_id=?,version=version where id=? and version=?",
+                    quantity, price, nullableString(p.get("notes"), 1000), status, kotId, current.id, current.version);
             if (updated != 1) return "CONFLICT";
         }
         jdbc.update("update orders set subtotal=?,tax_amount=?,total_amount=?,round_off=0 where id=? and tenant_id=? and restaurant_id=?",
                 subtotal, tax, subtotal.add(tax).subtract(discount), order.get(0), host.tenantId(), host.branchId());
         mapIdentity("order_items", syncId, nullableLong(p.get("local_id")), host.hostId());
+        if (kotId != null) upsertKotItemSnapshot(kotId, syncId, pRow.id, pRow.name, quantity, nullableString(p.get("notes"), 1000));
+        return "ACCEPTED";
+    }
+
+    private void upsertKotItemSnapshot(long kotId, UUID itemSyncId, long productId, String name, int quantity, String notes) {
+        long itemId = jdbc.queryForObject("select id from order_items where sync_id=?", Long.class, itemSyncId);
+        var snapshots = jdbc.query("select id from kot_items where kot_id=? and order_item_id=?",
+                (rs, n) -> rs.getLong(1), kotId, itemId);
+        if (snapshots.isEmpty()) {
+            jdbc.update("insert into kot_items(kot_id,order_item_id,product_id,item_name_snapshot,quantity,instructions_snapshot) values (?,?,?,?,?,?)",
+                    kotId, itemId, productId, name, quantity, notes);
+        } else {
+            jdbc.update("update kot_items set product_id=?,item_name_snapshot=?,quantity=?,instructions_snapshot=? where id=?",
+                    productId, name, quantity, notes, snapshots.get(0));
+        }
+    }
+
+    private String itemStatus(Object value) {
+        String status = string(value, "Pending", 30).trim().toLowerCase(java.util.Locale.ROOT);
+        return switch (status) {
+            case "pending" -> "Pending"; case "cooking", "preparing" -> "Cooking";
+            case "ready" -> "Ready"; case "served" -> "Served";
+            case "cancelled", "canceled" -> "Cancelled";
+            default -> throw new IllegalArgumentException("status");
+        };
+    }
+
+    private boolean validItemTransition(String from, String to) {
+        if (from.equals(to)) return true;
+        return switch (from) {
+            case "Pending" -> List.of("Cooking", "Ready", "Cancelled").contains(to);
+            case "Cooking" -> List.of("Ready", "Cancelled").contains(to);
+            case "Ready" -> List.of("Served", "Cancelled").contains(to);
+            default -> false;
+        };
+    }
+
+    private String upsertKot(HostScope host, EdgeSyncChangeRequest change) {
+        Map<String, Object> p = change.payload(); requirePayloadIdentity(change, p);
+        UUID orderSyncId = uuid(p.get("order_sync_id"));
+        var orders = jdbc.query("select id from orders where sync_id=? and tenant_id=? and restaurant_id=?",
+                (rs, n) -> rs.getLong(1), orderSyncId, host.tenantId(), host.branchId());
+        if (orders.isEmpty()) return "REJECTED";
+        long version = positiveLong(p.get("version"));
+        String status = string(p.get("status"), "Pending", 30);
+        if (!List.of("Pending", "Cooking", "Delayed", "Ready", "Served", "Cancelled").contains(status)) return "REJECTED";
+        String number = string(p.get("kot_number"), "KOT", 50);
+        int estimate = Math.toIntExact(positiveLong(p.get("estimated_time")));
+        if (estimate > 1440) return "REJECTED";
+        UUID syncId = change.entitySyncId();
+        var existing = jdbc.query("select id,version,order_id,branch_id from kot where sync_id=? for update",
+                (rs, n) -> new KotExisting(rs.getLong("id"), rs.getLong("version"), rs.getLong("order_id"), rs.getLong("branch_id")), syncId);
+        if (existing.isEmpty()) {
+            jdbc.update("insert into kot(sync_id,order_id,branch_id,kot_number,status,created_at,started_cooking_at,ready_at,served_at,delay_reason,chef_name,priority,estimated_time,version) "
+                            + "values (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    syncId, orders.get(0), host.branchId(), number, status, date(p.get("created_at")), nullableDate(p.get("started_cooking_at")),
+                    nullableDate(p.get("ready_at")), nullableDate(p.get("served_at")), nullableString(p.get("delay_reason"), 1000),
+                    nullableString(p.get("chef_name"), 150), string(p.get("priority"), "Normal", 30), estimate, version);
+        } else {
+            KotExisting row = existing.get(0);
+            if (row.branchId != host.branchId() || row.orderId != orders.get(0) || version != row.version + 1) return "CONFLICT";
+            int changed = jdbc.update("update kot set status=?,started_cooking_at=?,ready_at=?,served_at=?,delay_reason=?,chef_name=?,priority=?,estimated_time=?,version=version "
+                            + "where id=? and branch_id=? and version=?",
+                    status, nullableDate(p.get("started_cooking_at")), nullableDate(p.get("ready_at")), nullableDate(p.get("served_at")),
+                    nullableString(p.get("delay_reason"), 1000), nullableString(p.get("chef_name"), 150),
+                    string(p.get("priority"), "Normal", 30), estimate, row.id, host.branchId(), row.version);
+            if (changed != 1) return "CONFLICT";
+        }
+        mapIdentity("kot", syncId, nullableLong(p.get("local_id")), host.hostId());
         return "ACCEPTED";
     }
 
@@ -239,7 +357,8 @@ public class EdgeSyncService {
         Integer conflict = jdbc.queryForObject("select count(*) from ops.sync_identity_map where entity_type=? and sync_id=? "
                 + "and edge_id is not null and edge_id<>?", Integer.class, type, syncId, localId);
         if (conflict != null && conflict > 0) throw new IllegalArgumentException("identity mapping conflict");
-        Long cloudId = jdbc.queryForObject("select id from " + ("orders".equals(type) ? "orders" : "order_items") + " where sync_id=?",
+        String table = switch (type) { case "orders" -> "orders"; case "order_items" -> "order_items"; case "kot" -> "kot"; default -> throw new IllegalArgumentException("entity type"); };
+        Long cloudId = jdbc.queryForObject("select id from " + table + " where sync_id=?",
                 Long.class, syncId);
         jdbc.update("insert into ops.sync_identity_map(entity_type,sync_id,edge_id,cloud_id,mapping_status,resolution_note,updated_at) "
                         + "values (?,?,?,?,'MATCHED',?,CURRENT_TIMESTAMP) "
@@ -290,6 +409,7 @@ public class EdgeSyncService {
     private Integer nullableInteger(Object value) { return value == null ? null : Math.toIntExact(Long.parseLong(value.toString())); }
     private UUID uuid(Object value) { try { return UUID.fromString(value.toString()); } catch (Exception e) { throw new IllegalArgumentException("uuid", e); } }
     private OffsetDateTime date(Object value) { try { return OffsetDateTime.parse(value.toString()).withOffsetSameInstant(ZoneOffset.UTC); } catch (Exception e) { throw new IllegalArgumentException("timestamp", e); } }
+    private OffsetDateTime nullableDate(Object value) { return value == null || value.toString().isBlank() ? null : date(value); }
     private Object val(Object value) { return value == null ? "" : value; }
     private Cursor parseCursor(String value) {
         if (value == null || value.isBlank()) return new Cursor(OffsetDateTime.parse("1970-01-01T00:00:00Z"), UUID.fromString(ZERO_UUID));
@@ -298,8 +418,9 @@ public class EdgeSyncService {
         catch (Exception e) { throw new IllegalArgumentException("cursor", e); }
     }
     private String cursor(MenuRow row) { return row.updatedAt.toInstant().toString() + "|" + row.syncId; }
-    private record Existing(long id, long version, long tenantId, long branchId) { }
-    private record ItemExisting(long id, long version, long orderId, long productId) { }
+    private record Existing(long id, long version, long tenantId, long branchId, String status, Long tableId) { }
+    private record ItemExisting(long id, long version, long orderId, long productId, String status) { }
+    private record KotExisting(long id, long version, long orderId, long branchId) { }
     private record Product(long id, String name, BigDecimal price, BigDecimal gst, long version, long tenantId, Long branchId, String station) { }
     private record Prior(UUID hostId, String result, String response, String requestHash) { }
     private record Money(BigDecimal subtotal, BigDecimal tax) { }

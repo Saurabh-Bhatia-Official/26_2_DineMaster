@@ -4,11 +4,9 @@ package com.dinemaster.config;
 
 import com.dinemaster.auth.service.JwtService;
 import com.dinemaster.user.entity.User;
-import com.dinemaster.user.repository.UserRepository;
 import com.dinemaster.user.repository.UserBranchRepository;
 import com.dinemaster.auth.repository.AuthDeviceRepository;
 import com.dinemaster.tenant.TenantRepository;
-import com.dinemaster.user.repository.UserRoleRepository;
 import io.jsonwebtoken.Claims;
 
 import jakarta.servlet.FilterChain;
@@ -29,22 +27,17 @@ import java.util.UUID;
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
     private final JwtService jwtService;
     private final UserDetailsService userDetailsService;
-    private final UserRepository users;
     private final UserBranchRepository branches;
     private final AuthDeviceRepository devices;
     private final TenantRepository tenants;
-    private final UserRoleRepository userRoles;
 
     public JwtAuthenticationFilter(JwtService jwtService, UserDetailsService userDetailsService,
-            UserRepository users, UserBranchRepository branches, AuthDeviceRepository devices,
-            TenantRepository tenants, UserRoleRepository userRoles) {
+            UserBranchRepository branches, AuthDeviceRepository devices, TenantRepository tenants) {
         this.jwtService = jwtService;
         this.userDetailsService = userDetailsService;
-        this.users = users;
         this.branches = branches;
         this.devices = devices;
         this.tenants = tenants;
-        this.userRoles = userRoles;
     }
 
     @Override
@@ -63,11 +56,17 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 Claims claims = jwtService.claims(rawToken);
                 String username = claims.getSubject();
                 var user = userDetailsService.loadUserByUsername(username);
-                User account = users.findByUsername(username).orElse(null);
+                if (!(user instanceof com.dinemaster.security.AuthenticatedUserDetails principal)) {
+                    throw new IllegalStateException("Unexpected authenticated principal type");
+                }
+                User account = principal.user();
                 boolean passwordChangeRequest = request.getRequestURI().equals("/api/v1/auth/change-password")
                         || request.getRequestURI().equals("/api/v1/auth/password/change");
-                if (user.isEnabled() && account != null && tokenMatchesCurrentScope(claims, account)
+                List<Long> assignedBranches = account == null ? List.of() : branches.findBranchIds(account.getId());
+                if (user.isEnabled() && account != null
+                        && tokenMatchesCurrentScope(claims, account, principal.roleCode(), assignedBranches)
                         && (!account.isMustChangePassword() || passwordChangeRequest)) {
+                    principal.setBranchIds(assignedBranches);
                     var authentication = new UsernamePasswordAuthenticationToken(user, null, user.getAuthorities());
                     authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
                     SecurityContextHolder.getContext().setAuthentication(authentication);
@@ -80,9 +79,8 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         filterChain.doFilter(request, response);
     }
 
-    private boolean tokenMatchesCurrentScope(Claims claims, User user) {
-        String assignedRole = com.dinemaster.role.Roles.canonical(
-                userRoles.findRoleCode(user.getId()).orElse(user.getRole()));
+    private boolean tokenMatchesCurrentScope(Claims claims, User user, String role, List<Long> assignedBranches) {
+        String assignedRole = com.dinemaster.role.Roles.canonical(role);
         Object rawUserId = claims.get("userId");
         Object rawTenantId = claims.get("tenantId");
         Object rawPermissionVersion = claims.get("permVersion");
@@ -106,7 +104,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         if (!(rawBranches instanceof List<?> claimList)) return false;
         List<Long> tokenBranches = claimList.stream()
                 .filter(Number.class::isInstance).map(Number.class::cast).map(Number::longValue).sorted().toList();
-        if (tokenBranches.size() != claimList.size() || !tokenBranches.equals(branches.findBranchIds(user.getId()))) {
+        if (tokenBranches.size() != claimList.size() || !tokenBranches.equals(assignedBranches)) {
             return false;
         }
         String rawDeviceId = claims.get("deviceId", String.class);

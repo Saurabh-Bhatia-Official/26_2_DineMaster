@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../services/dashboard_activity.dart';
+import '../widgets/app_loaders.dart';
 
 class PrinterSettingsScreen extends StatefulWidget {
   const PrinterSettingsScreen({super.key});
@@ -17,7 +19,17 @@ class _PrinterSettingsScreenState extends State<PrinterSettingsScreen> {
   @override
   void initState() {
     super.initState();
+    DashboardActivity.register('/dashboard/printer_settings', _loadPrinterSettings);
     _loadPrinterSettings();
+  }
+
+  @override
+  void dispose() {
+    DashboardActivity.unregister('/dashboard/printer_settings');
+    _ipController.dispose();
+    _portController.dispose();
+    _nameController.dispose();
+    super.dispose();
   }
 
   Future<void> _loadPrinterSettings() async {
@@ -46,7 +58,7 @@ class _PrinterSettingsScreenState extends State<PrinterSettingsScreen> {
         title: const Text('Printer Settings'),
       ),
       body: _isLoading
-          ? const Center(child: CircularProgressIndicator())
+          ? const AppPageSkeleton(type: AppSkeletonType.form)
           : Padding(
               padding: const EdgeInsets.all(16.0),
               child: Column(

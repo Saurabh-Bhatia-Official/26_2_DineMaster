@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:dine_master/core/theme/app_colors.dart';
@@ -12,7 +13,9 @@ import '../repositories/notification_repository.dart';
 import '../repositories/user_repository.dart';
 import '../services/backend_api_client.dart';
 import '../services/sync_engine.dart';
+import '../services/dashboard_activity.dart';
 import '../widgets/notification_inbox_sheet.dart';
+import '../widgets/app_loaders.dart';
 
 class DashboardScreen extends StatefulWidget {
   final Widget child;
@@ -36,12 +39,26 @@ class _DashboardScreenState extends State<DashboardScreen> {
   bool _accessLoaded = false;
   bool _notificationsEnabled = false;
   int _unreadNotificationCount = 0;
+  bool _loadingNotificationCount = false;
+  Timer? _notificationRefreshTimer;
 
   @override
   void initState() {
     super.initState();
     _loadRestaurants();
     _loadUserAccess();
+    _notificationRefreshTimer = Timer.periodic(
+      const Duration(seconds: 30),
+      (_) {
+        if (_notificationsEnabled) _refreshUnreadNotificationCount();
+      },
+    );
+  }
+
+  @override
+  void dispose() {
+    _notificationRefreshTimer?.cancel();
+    super.dispose();
   }
 
   Future<void> _loadUserAccess() async {
@@ -61,7 +78,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       }
     }
     final backendMode = await ApiMode.useBackendApi();
-    if (!permissionsResolved && backendMode) {
+    if (backendMode) {
       try {
         final response = await const BackendApiClient().getJson(
           '/api/v1/auth/me/permissions',
@@ -99,6 +116,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   Future<void> _refreshUnreadNotificationCount() async {
+    if (_loadingNotificationCount) return;
+    _loadingNotificationCount = true;
     try {
       final unread = await NotificationRepository().getNotifications(
         unreadOnly: true,
@@ -109,6 +128,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
       }
     } catch (error) {
       debugPrint('Could not load notification count: $error');
+    } finally {
+      _loadingNotificationCount = false;
     }
   }
 
@@ -495,6 +516,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
   Widget build(BuildContext context) {
     final isDesktop = MediaQuery.of(context).size.width >= 1024;
     final String location = GoRouterState.of(context).uri.path;
+    if (DashboardActivity.activeRoute != location) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) DashboardActivity.activateRoute(location);
+      });
+    }
     final visibleNavItems = _navItems.where(_canOpen).toList();
 
     int activeIndex = visibleNavItems.indexWhere(
@@ -727,7 +753,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     child: KeyedSubtree(
                       key: ValueKey(_selectedRestaurantId),
                       child: !_accessLoaded
-                          ? const Center(child: CircularProgressIndicator())
+                          ? const AppPageSkeleton(type: AppSkeletonType.dashboard)
                           : visibleNavItems.isEmpty
                           ? const Center(
                               child: Text(

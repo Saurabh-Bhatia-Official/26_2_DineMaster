@@ -17,6 +17,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import com.dinemaster.security.BranchScopeService;
 import com.dinemaster.inventory.service.InventoryStockService;
+import com.dinemaster.notification.NotificationRepository;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.*;
@@ -32,14 +33,17 @@ public class InventoryController {
     private final BranchScopeService branchScope;
     private final InventoryStockService stock;
     private final JdbcTemplate jdbc;
+    private final NotificationRepository notifications;
 
     public InventoryController(InventoryRepository inventoryRepository, RestaurantRepository restaurantRepository,
-            BranchScopeService branchScope, InventoryStockService stock, JdbcTemplate jdbc) {
+            BranchScopeService branchScope, InventoryStockService stock, JdbcTemplate jdbc,
+            NotificationRepository notifications) {
         this.inventoryRepository = inventoryRepository;
         this.restaurantRepository = restaurantRepository;
         this.branchScope = branchScope;
         this.stock = stock;
         this.jdbc = jdbc;
+        this.notifications = notifications;
     }
 
     @GetMapping
@@ -83,7 +87,9 @@ public class InventoryController {
         copy(request, item, restaurant);
         BigDecimal after = request.currentStock();
         stock.reconcile(item, before, after, "ADJUSTMENT", "INVENTORY_UPDATE", item.getId());
-        return ResponseEntity.ok(inventoryRepository.save(item));
+        InventoryItem saved = inventoryRepository.save(item);
+        notifyIfStockBecameLow(saved, before, after);
+        return ResponseEntity.ok(saved);
     }
 
     @PatchMapping("/{id}/stock")
@@ -108,7 +114,10 @@ public class InventoryController {
         }
         stock.reconcile(item, current, updated,
                 "add".equalsIgnoreCase(request.mode().trim()) ? "PURCHASE" : "ADJUSTMENT", "MANUAL", item.getId());
-        return ResponseEntity.ok(inventoryRepository.save(item));
+        item.setCurrentStock(updated);
+        InventoryItem saved = inventoryRepository.save(item);
+        notifyIfStockBecameLow(saved, current, updated);
+        return ResponseEntity.ok(saved);
     }
 
     @DeleteMapping("/{id}")
@@ -138,5 +147,17 @@ public class InventoryController {
         item.setExpiryDate(request.expiryDate());
         if (request.unitCost() != null) item.setUnitCost(request.unitCost());
         item.setRestaurant(restaurant);
+    }
+
+    private void notifyIfStockBecameLow(InventoryItem item, BigDecimal before, BigDecimal after) {
+        BigDecimal threshold = item.getLowStockThreshold();
+        if (before.compareTo(threshold) > 0 && after.compareTo(threshold) <= 0) {
+            Restaurant branch = item.getRestaurant();
+            notifications.createForRoles(branch.getTenantId(), branch.getId(),
+                    List.of("INVENTORY_MANAGER", "MANAGER", "OWNER"), "LOW_STOCK", "Low stock alert",
+                    item.getItemName() + " is low: " + after.stripTrailingZeros().toPlainString()
+                            + " " + item.getUnit() + " remaining.",
+                    "INVENTORY", item.getId());
+        }
     }
 }

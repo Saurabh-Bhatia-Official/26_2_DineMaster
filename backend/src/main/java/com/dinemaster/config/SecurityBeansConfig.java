@@ -47,8 +47,7 @@ public class SecurityBeansConfig {
                     if (role.equals("OWNER")) authorities.add(new SimpleGrantedAuthority("ROLE_RESTAURANT_ADMIN"));
                     rolePermissions.permissionsFor(role, user.getTenantId())
                             .forEach(permission -> authorities.add(new SimpleGrantedAuthority(permission)));
-                    return org.springframework.security.core.userdetails.User.withUsername(user.getUsername())
-                            .password(user.getPassword()).authorities(authorities).disabled(!user.isActive()).build();
+                    return new com.dinemaster.security.AuthenticatedUserDetails(user, role, authorities);
                 })
                 .orElseThrow(
                         () -> new org.springframework.security.core.userdetails.UsernameNotFoundException(username));

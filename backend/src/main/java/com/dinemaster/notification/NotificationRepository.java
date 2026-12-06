@@ -16,6 +16,17 @@ public class NotificationRepository {
         this.jdbc = jdbc;
     }
 
+    public void createForRoles(long tenantId, long branchId, List<String> roleCodes,
+            String type, String title, String body, String refType, long refId) {
+        for (String roleCode : roleCodes) {
+            jdbc.update("""
+                    INSERT INTO notifications
+                        (tenant_id, branch_id, role_code, type, title, body, ref_type, ref_id)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    """, tenantId, branchId, roleCode, type, title, body, refType, refId);
+        }
+    }
+
     public List<NotificationResponse> findInbox(long tenantId, long userId, String roleCode,
             boolean owner, List<Long> branchIds, boolean unreadOnly, int limit) {
         var args = new ArrayList<Object>();

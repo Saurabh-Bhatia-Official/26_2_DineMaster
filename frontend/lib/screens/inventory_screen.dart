@@ -1,8 +1,11 @@
+import '../widgets/app_feedback.dart';
 import 'package:flutter/material.dart';
 import '../core/database/database_helper.dart';
 import '../core/api/api_mode.dart';
 import '../services/backend_api_client.dart';
 import 'package:dine_master/core/theme/app_colors.dart';
+import '../services/dashboard_activity.dart';
+import '../widgets/app_loaders.dart';
 
 class InventoryScreen extends StatefulWidget {
   const InventoryScreen({super.key});
@@ -23,7 +26,14 @@ class _InventoryScreenState extends State<InventoryScreen> {
   @override
   void initState() {
     super.initState();
+    DashboardActivity.register('/dashboard/inventory', _loadInventory);
     _loadInventory();
+  }
+
+  @override
+  void dispose() {
+    DashboardActivity.unregister('/dashboard/inventory');
+    super.dispose();
   }
 
   Future<void> _loadInventory() async {
@@ -66,9 +76,10 @@ class _InventoryScreenState extends State<InventoryScreen> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
+        AppFeedback.showSnackBar(
           context,
-        ).showSnackBar(SnackBar(content: Text('Failed to load inventory: $e')));
+          SnackBar(content: Text('Failed to load inventory: $e')),
+        );
       }
     } finally {
       if (mounted) setState(() => _isLoading = false);
@@ -192,7 +203,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
                   stockController.text.isEmpty ||
                   unitController.text.trim().isEmpty ||
                   thresholdController.text.isEmpty) {
-                ScaffoldMessenger.of(context).showSnackBar(
+                AppFeedback.showSnackBar(context, 
                   const SnackBar(content: Text('Please fill in all fields.')),
                 );
                 return;
@@ -206,7 +217,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
                     threshold == null ||
                     stock < 0 ||
                     threshold < 0) {
-                  ScaffoldMessenger.of(context).showSnackBar(
+                  AppFeedback.showSnackBar(context, 
                     const SnackBar(
                       content: Text('Enter valid non-negative stock values.'),
                     ),
@@ -240,7 +251,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
                 await _loadInventory();
               } catch (e) {
                 if (mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
+                  AppFeedback.showSnackBar(context, 
                     SnackBar(content: Text('Failed to add item: $e')),
                   );
                 }
@@ -340,7 +351,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
                       }
                     } catch (e) {
                       if (mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
+                        AppFeedback.showSnackBar(context, 
                           SnackBar(content: Text('Failed to adjust stock: $e')),
                         );
                       }
@@ -439,7 +450,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
                   _loadInventory();
                 } catch (e) {
                   if (mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
+                    AppFeedback.showSnackBar(context, 
                       SnackBar(content: Text('Failed to update item: $e')),
                     );
                   }
@@ -572,7 +583,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
         ],
       ),
       body: _isLoading
-          ? const Center(child: CircularProgressIndicator())
+          ? const AppPageSkeleton(type: AppSkeletonType.list)
           : Padding(
               padding: EdgeInsets.all(isMobile ? 12.0 : 20.0),
               child: Column(

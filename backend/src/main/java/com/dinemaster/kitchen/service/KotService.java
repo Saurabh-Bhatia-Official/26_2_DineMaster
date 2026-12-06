@@ -4,6 +4,7 @@ import com.dinemaster.kitchen.entity.Kot;
 import com.dinemaster.kitchen.entity.KotItem;
 import com.dinemaster.kitchen.repository.KotItemRepository;
 import com.dinemaster.kitchen.repository.KotRepository;
+import com.dinemaster.notification.NotificationRepository;
 import com.dinemaster.orders.entity.Order;
 import com.dinemaster.orders.entity.OrderItem;
 import com.dinemaster.orders.repository.OrderItemRepository;
@@ -29,11 +30,13 @@ public class KotService {
     private final OrderAuditService audit;
     private final KitchenEventService kitchenEvents;
     private final PrintJobService printJobs;
+    private final NotificationRepository notifications;
     public KotService(KotRepository kots, KotItemRepository items, OrderItemRepository orderItems,
             OrderRepository orders, JdbcTemplate jdbc, OrderAuditService audit, KitchenEventService kitchenEvents,
-            PrintJobService printJobs) {
+            PrintJobService printJobs, NotificationRepository notifications) {
         this.kots = kots; this.items = items; this.orderItems = orderItems; this.orders = orders; this.jdbc = jdbc;
         this.audit = audit; this.kitchenEvents = kitchenEvents; this.printJobs = printJobs;
+        this.notifications = notifications;
     }
 
     /** Called by the order workflow inside its confirmation transaction. Unassigned items form a new round. */
@@ -65,6 +68,11 @@ public class KotService {
                 source.setKot(kot); source.setStatus("PENDING");
             }
             generated.add(kot);
+            notifications.createForRoles(order.getRestaurant().getTenantId(), order.getRestaurant().getId(),
+                    List.of("CHEF"), "KOT_CREATED", "New kitchen order",
+                    "KOT " + kot.getKotNumber() + " is ready for " + station.getKey()
+                            + (order.getOrderNo() == null ? "" : " (Order " + order.getOrderNo() + ")"),
+                    "KOT", kot.getId());
             List<java.util.Map<String, Object>> eventItems = station.getValue().stream().map(item -> java.util.Map.<String, Object>of(
                     "itemId", item.getId(), "name", item.getProductNameSnapshot(), "quantity", item.getQuantity(),
                     "notes", item.getNotes() == null ? "" : item.getNotes())).toList();

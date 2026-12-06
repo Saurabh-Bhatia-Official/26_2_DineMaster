@@ -1,3 +1,4 @@
+import '../widgets/app_feedback.dart';
 import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_animate/flutter_animate.dart';
@@ -7,12 +8,16 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import '../repositories/table_repository.dart';
+import '../repositories/order_api_repository.dart';
 import '../repositories/user_repository.dart';
+import '../models/order_model.dart';
 import '../models/table_model.dart';
 import '../core/database/database_helper.dart';
 import '../core/api/api_mode.dart';
 import '../services/backend_api_client.dart';
 import '../services/sync_service.dart';
+import '../services/dashboard_activity.dart';
+import '../widgets/app_loaders.dart';
 import '../widgets/searchable_dropdown.dart';
 
 class _TableStatusSummary {
@@ -90,16 +95,20 @@ class _TablesScreenState extends State<TablesScreen> {
   @override
   void initState() {
     super.initState();
+    DashboardActivity.register('/dashboard/tables', _loadTables);
     _loadTables();
     _loadWaiters();
 
     _syncSubscription = SyncService.instance.syncEvents.listen((_) {
-      if (mounted) _loadTables();
+      if (mounted && DashboardActivity.isActive('/dashboard/tables')) {
+        _loadTables();
+      }
     });
   }
 
   @override
   void dispose() {
+    DashboardActivity.unregister('/dashboard/tables');
     _syncSubscription?.cancel();
     super.dispose();
   }
@@ -123,43 +132,108 @@ class _TablesScreenState extends State<TablesScreen> {
 
   Future<void> _cancelReservation(dynamic reservationId) async {
     if (reservationId == null) return;
-    if (await ApiMode.useBackendApi()) {
-      await const BackendApiClient().patchJson(
-        '/api/v1/reservations/$reservationId/status?value=Cancelled',
-        {},
-      );
-    } else {
-      final db = await DatabaseHelper.instance.database;
-      await db.update(
-        'bookings',
-        {'status': 'Cancelled'},
-        where: 'id = ?',
-        whereArgs: [reservationId],
-      );
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const AlertDialog(
+        title: Text('Cancelling reservation'),
+        content: AppOperationProgress(message: 'Cancelling reservation'),
+      ),
+    );
+    try {
+      if (await ApiMode.useBackendApi()) {
+        await const BackendApiClient().patchJson(
+          '/api/v1/reservations/$reservationId/status?value=Cancelled',
+          {},
+        );
+      } else {
+        final db = await DatabaseHelper.instance.database;
+        await db.update(
+          'bookings',
+          {'status': 'Cancelled'},
+          where: 'id = ?',
+          whereArgs: [reservationId],
+        );
+      }
+      await _loadTables(showLoader: false);
+      if (mounted) {
+        Navigator.of(context).pop();
+        AppFeedback.showSnackBar(context, 
+          const SnackBar(content: Text('Reservation cancelled')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        Navigator.of(context).pop();
+        AppFeedback.showSnackBar(context, 
+          SnackBar(content: Text('Could not cancel reservation: $e')),
+        );
+      }
     }
-    await _loadTables();
   }
 
   Future<void> _deleteReservation(dynamic reservationId) async {
     if (reservationId == null) return;
-    if (await ApiMode.useBackendApi()) {
-      await const BackendApiClient().delete(
-        '/api/v1/reservations/$reservationId',
-      );
-    } else {
-      final db = await DatabaseHelper.instance.database;
-      await db.delete('bookings', where: 'id = ?', whereArgs: [reservationId]);
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const AlertDialog(
+        title: Text('Deleting reservation'),
+        content: AppOperationProgress(message: 'Deleting reservation'),
+      ),
+    );
+    try {
+      if (await ApiMode.useBackendApi()) {
+        await const BackendApiClient().delete(
+          '/api/v1/reservations/$reservationId',
+        );
+      } else {
+        final db = await DatabaseHelper.instance.database;
+        await db.delete('bookings', where: 'id = ?', whereArgs: [reservationId]);
+      }
+      await _loadTables(showLoader: false);
+      if (mounted) {
+        Navigator.of(context).pop();
+        AppFeedback.showSnackBar(context, 
+          const SnackBar(content: Text('Reservation deleted')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        Navigator.of(context).pop();
+        AppFeedback.showSnackBar(context, 
+          SnackBar(content: Text('Could not delete reservation: $e')),
+        );
+      }
     }
-    await _loadTables();
   }
 
-  Future<void> _loadTables() async {
-    setState(() => _isLoading = true);
+  Future<void> _loadTables({bool showLoader = true}) async {
+    if (showLoader) setState(() => _isLoading = true);
     try {
       if (await ApiMode.useBackendApi()) {
         final restaurantId = DatabaseHelper.currentRestaurantId ?? 1;
         final tables = await _tableRepository.getTables();
         const api = BackendApiClient();
+
+        // The table endpoint returns configured table status, which can lag
+        // behind an order created through POS/waiter. Derive occupancy from
+        // live orders so the floor view reflects the current service state.
+        final orders = await const OrderApiRepository().getOrders(restaurantId);
+        final activeOrdersByTable = <int, OrderModel>{};
+        for (final order in orders) {
+          final tableId = order.tableId;
+          if (tableId == null ||
+              order.paymentStatus.toUpperCase() == 'PAID' ||
+              const {'COMPLETED', 'CANCELLED', 'CANCELED', 'VOIDED'}
+                  .contains(order.status.toUpperCase())) {
+            continue;
+          }
+          final current = activeOrdersByTable[tableId];
+          if (current == null || order.orderTime.compareTo(current.orderTime) > 0) {
+            activeOrdersByTable[tableId] = order;
+          }
+        }
 
         final response = await api.getJson(
           '/api/v1/reservations?restaurantId=$restaurantId',
@@ -207,6 +281,10 @@ class _TablesScreenState extends State<TablesScreen> {
 
         final now = DateTime.now();
         final enrichedTables = tables.map((table) {
+          final order = table.id == null ? null : activeOrdersByTable[table.id];
+          final displayTable = order != null && table.status != 'Occupied'
+              ? table.copyWith(status: 'Occupied')
+              : table;
           final tableBookings = confirmedBookings
               .where(
                 (booking) =>
@@ -232,11 +310,20 @@ class _TablesScreenState extends State<TablesScreen> {
           }
 
           return <String, dynamic>{
-            'table': table,
+            'table': displayTable,
             'active_booking': activeBooking,
             'all_bookings': tableBookings,
             'upcoming_bookings': upcomingBookings,
-            'active_order': null,
+            'active_order': order == null
+                ? null
+                : {
+                    ...order.toMap(),
+                    'id': order.id,
+                    'status': _displayOrderStatus(order.status),
+                    'payment_status': order.paymentStatus,
+                    'order_time': order.orderTime,
+                    'total_amount': order.totalAmount,
+                  },
             'order_items_count': 0,
           };
         }).toList();
@@ -473,6 +560,18 @@ class _TablesScreenState extends State<TablesScreen> {
       debugPrint('Error loading tables: $e');
       if (mounted) setState(() => _isLoading = false);
     }
+  }
+
+  String _displayOrderStatus(String status) {
+    return switch (status.trim().toUpperCase()) {
+      'DRAFT' || 'CONFIRMED' || 'SENT_TO_KITCHEN' => 'Received',
+      'IN_KITCHEN' || 'PREPARING' || 'COOKING' => 'Preparing',
+      'READY' => 'Ready',
+      'SERVED' => 'Served',
+      'BILLED' || 'BILLING_PENDING' => 'Billing Pending',
+      'HELD' || 'PARKED' => 'Held',
+      final value => value,
+    };
   }
 
   // Filtered & Sorted Table List
@@ -738,6 +837,7 @@ class _TablesScreenState extends State<TablesScreen> {
     bool isActive = existingTable?.isActive ?? true;
     bool isReservable = existingTable?.isReservable ?? true;
     int? selectedWaiterId = existingTable?.waiterId;
+    bool isSaving = false;
 
     showDialog(
       context: context,
@@ -781,7 +881,7 @@ class _TablesScreenState extends State<TablesScreen> {
                 ),
                 IconButton(
                   icon: const Icon(Icons.close),
-                  onPressed: () => Navigator.pop(context),
+                  onPressed: isSaving ? null : () => Navigator.pop(context),
                 ),
               ],
             ),
@@ -792,6 +892,10 @@ class _TablesScreenState extends State<TablesScreen> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    if (isSaving)
+                      AppOperationProgress(
+                        message: isEditing ? 'Updating table' : 'Adding table',
+                      ),
                     Row(
                       children: [
                         Expanded(
@@ -999,7 +1103,7 @@ class _TablesScreenState extends State<TablesScreen> {
                     'Delete',
                     style: TextStyle(color: Colors.red),
                   ),
-                  onPressed: () {
+                  onPressed: isSaving ? null : () {
                     Navigator.pop(context);
                     _confirmDeleteTable(
                       existingTable.id!,
@@ -1013,7 +1117,7 @@ class _TablesScreenState extends State<TablesScreen> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   TextButton(
-                    onPressed: () => Navigator.pop(context),
+                    onPressed: isSaving ? null : () => Navigator.pop(context),
                     child: const Text('Cancel'),
                   ),
                   const SizedBox(width: 8),
@@ -1029,9 +1133,11 @@ class _TablesScreenState extends State<TablesScreen> {
                         borderRadius: BorderRadius.circular(8),
                       ),
                     ),
-                    icon: const Icon(Icons.save, size: 18),
-                    label: Text(isEditing ? 'Update Table' : 'Create Table'),
-                    onPressed: () async {
+                    icon: isSaving
+                        ? const AppDotsLoader(size: 5, color: Colors.white)
+                        : const Icon(Icons.save, size: 18),
+                    label: Text(isSaving ? 'Saving…' : isEditing ? 'Update Table' : 'Create Table'),
+                    onPressed: isSaving ? null : () async {
                       final num = numberCtrl.text.trim();
                       final cap = int.tryParse(capacityCtrl.text.trim()) ?? 0;
 
@@ -1069,6 +1175,7 @@ class _TablesScreenState extends State<TablesScreen> {
                       );
 
                       try {
+                        setDlgState(() => isSaving = true);
                         int tableId;
                         if (isEditing) {
                           await _tableRepository.updateTable(updated);
@@ -1076,9 +1183,9 @@ class _TablesScreenState extends State<TablesScreen> {
                         } else {
                           tableId = await _tableRepository.addTable(updated);
                         }
+                        await _loadTables(showLoader: false);
                         if (mounted) {
                           Navigator.pop(context);
-                          await _loadTables();
                           final match = _enrichedTables.firstWhere(
                             (it) =>
                                 (it['table'] as TableModel).id == tableId ||
@@ -1090,7 +1197,7 @@ class _TablesScreenState extends State<TablesScreen> {
                               _selectedGridTable = match['table'] as TableModel;
                             });
                           }
-                          ScaffoldMessenger.of(context).showSnackBar(
+                          AppFeedback.showSnackBar(context, 
                             SnackBar(
                               content: Text(
                                 isEditing
@@ -1105,6 +1212,7 @@ class _TablesScreenState extends State<TablesScreen> {
                         if (e is BackendApiException &&
                             e.fieldErrors.isNotEmpty) {
                           setDlgState(() {
+                            isSaving = false;
                             for (final entry in e.fieldErrors.entries) {
                               final field = entry.key.toLowerCase();
                               if (field.contains('tablenumber') ||
@@ -1118,8 +1226,9 @@ class _TablesScreenState extends State<TablesScreen> {
                           });
                           return;
                         }
+                        if (mounted) setDlgState(() => isSaving = false);
                         if (mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
+                          AppFeedback.showSnackBar(context, 
                             SnackBar(
                               content: Text('Error saving table: $e'),
                               backgroundColor: Colors.red,
@@ -1470,7 +1579,6 @@ class _TablesScreenState extends State<TablesScreen> {
     DateTime? initialDate,
     Map<String, dynamic>? existingBooking,
   ]) {
-    final messenger = ScaffoldMessenger.maybeOf(context);
     final nameCtrl = TextEditingController(
       text: existingBooking?['customer_name']?.toString() ?? '',
     );
@@ -1487,6 +1595,7 @@ class _TablesScreenState extends State<TablesScreen> {
     TimeOfDay time = initialDate != null
         ? TimeOfDay.fromDateTime(initialDate)
         : TimeOfDay.now();
+    bool isSaving = false;
 
     showDialog(
       context: context,
@@ -1513,6 +1622,12 @@ class _TablesScreenState extends State<TablesScreen> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
+                if (isSaving)
+                  AppOperationProgress(
+                    message: existingBooking == null
+                        ? 'Adding reservation'
+                        : 'Updating reservation',
+                  ),
                 TextField(
                   controller: nameCtrl,
                   decoration: const InputDecoration(
@@ -1586,7 +1701,7 @@ class _TablesScreenState extends State<TablesScreen> {
           ),
           actions: [
             TextButton(
-              onPressed: () => Navigator.pop(context),
+              onPressed: isSaving ? null : () => Navigator.pop(context),
               child: const Text('Cancel'),
             ),
             ElevatedButton(
@@ -1594,9 +1709,9 @@ class _TablesScreenState extends State<TablesScreen> {
                 backgroundColor: AppColors.primary,
                 foregroundColor: Colors.white,
               ),
-              onPressed: () async {
+              onPressed: isSaving ? null : () async {
                 if (nameCtrl.text.trim().isEmpty) {
-                  messenger?.showSnackBar(
+                  AppFeedback.showSnackBar(context, 
                     const SnackBar(
                       content: Text('Please enter a customer/guest name'),
                       backgroundColor: Colors.red,
@@ -1616,6 +1731,7 @@ class _TablesScreenState extends State<TablesScreen> {
                 final restaurantId = DatabaseHelper.currentRestaurantId ?? 1;
 
                 try {
+                  setDlgState(() => isSaving = true);
                   if (await ApiMode.useBackendApi()) {
                     const api = BackendApiClient();
                     final response = await api.getJson(
@@ -1662,7 +1778,7 @@ class _TablesScreenState extends State<TablesScreen> {
                       );
                       if (bookingStart.isBefore(existingEnd) &&
                           bookingEnd.isAfter(existingStart)) {
-                        messenger?.showSnackBar(
+                        AppFeedback.showSnackBar(context, 
                           SnackBar(
                             content: Text(
                               'Table ${table.tableNumber} already has a confirmed reservation around that time.',
@@ -1670,6 +1786,7 @@ class _TablesScreenState extends State<TablesScreen> {
                             backgroundColor: Colors.red.shade700,
                           ),
                         );
+                        setDlgState(() => isSaving = false);
                         return;
                       }
                     }
@@ -1735,7 +1852,7 @@ class _TablesScreenState extends State<TablesScreen> {
                     }
 
                     if (hasConflict) {
-                      messenger?.showSnackBar(
+                      AppFeedback.showSnackBar(context, 
                         SnackBar(
                           content: Text(
                             'Table ${table.tableNumber} already has a confirmed reservation around that time.',
@@ -1743,6 +1860,7 @@ class _TablesScreenState extends State<TablesScreen> {
                           backgroundColor: Colors.red.shade700,
                         ),
                       );
+                      setDlgState(() => isSaving = false);
                       return;
                     }
 
@@ -1782,10 +1900,10 @@ class _TablesScreenState extends State<TablesScreen> {
                     );
                   }
 
+                  await _loadTables(showLoader: false);
                   if (mounted) {
                     Navigator.pop(context);
-                    await _loadTables();
-                    messenger?.showSnackBar(
+                    AppFeedback.showSnackBar(context, 
                       SnackBar(
                         content: Text(
                           existingBooking == null
@@ -1798,7 +1916,8 @@ class _TablesScreenState extends State<TablesScreen> {
                   }
                 } catch (e) {
                   if (mounted) {
-                    messenger?.showSnackBar(
+                    setDlgState(() => isSaving = false);
+                    AppFeedback.showSnackBar(context, 
                       SnackBar(
                         content: Text('Could not save reservation: $e'),
                         backgroundColor: Colors.red.shade700,
@@ -1807,7 +1926,16 @@ class _TablesScreenState extends State<TablesScreen> {
                   }
                 }
               },
-              child: const Text('Confirm Reservation'),
+              child: isSaving
+                  ? const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        AppDotsLoader(size: 5),
+                        SizedBox(width: 8),
+                        Text('Saving…'),
+                      ],
+                    )
+                  : const Text('Confirm Reservation'),
             ),
           ],
         ),
@@ -2042,31 +2170,50 @@ class _TablesScreenState extends State<TablesScreen> {
   }
 
   void _confirmDeleteTable(int id, String number) {
+    bool isDeleting = false;
     showDialog(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Delete Table'),
-        content: Text('Are you sure you want to delete table "$number"?'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.red,
-              foregroundColor: Colors.white,
+      barrierDismissible: false,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDlgState) => AlertDialog(
+          title: const Text('Delete Table'),
+          content: isDeleting
+              ? const AppOperationProgress(message: 'Deleting table')
+              : Text('Are you sure you want to delete table "$number"?'),
+          actions: [
+            TextButton(
+              onPressed: isDeleting ? null : () => Navigator.pop(context),
+              child: const Text('Cancel'),
             ),
-            onPressed: () async {
-              await _tableRepository.deleteTable(id);
-              if (mounted) {
-                Navigator.pop(context);
-                _loadTables();
-              }
-            },
-            child: const Text('Delete'),
-          ),
-        ],
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.red,
+                foregroundColor: Colors.white,
+              ),
+              onPressed: isDeleting ? null : () async {
+                setDlgState(() => isDeleting = true);
+                try {
+                  await _tableRepository.deleteTable(id);
+                  await _loadTables(showLoader: false);
+                  if (mounted) {
+                    Navigator.pop(context);
+                    AppFeedback.showSnackBar(this.context, 
+                      SnackBar(content: Text('Table $number deleted')),
+                    );
+                  }
+                } catch (e) {
+                  setDlgState(() => isDeleting = false);
+                  AppFeedback.showSnackBar(this.context, 
+                    SnackBar(content: Text('Could not delete table: $e')),
+                  );
+                }
+              },
+              child: isDeleting
+                  ? const AppDotsLoader(size: 5, color: Colors.white)
+                  : const Text('Delete'),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -2099,7 +2246,7 @@ class _TablesScreenState extends State<TablesScreen> {
       await _loadTables();
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
+      AppFeedback.showSnackBar(context, 
         SnackBar(content: Text('Could not update table status: $e')),
       );
     }
@@ -2107,7 +2254,7 @@ class _TablesScreenState extends State<TablesScreen> {
 
   Future<void> _createQrSession(TableModel table) async {
     if (!await ApiMode.useBackendApi()) {
-      ScaffoldMessenger.of(context).showSnackBar(
+      AppFeedback.showSnackBar(context, 
         const SnackBar(content: Text('QR sessions require backend API mode.')),
       );
       return;
@@ -2181,7 +2328,7 @@ class _TablesScreenState extends State<TablesScreen> {
       );
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
+        AppFeedback.showSnackBar(context, 
           SnackBar(content: Text('Could not create table QR: $e')),
         );
       }
@@ -2190,7 +2337,7 @@ class _TablesScreenState extends State<TablesScreen> {
 
   Future<void> _manageFloors() async {
     if (!await ApiMode.useBackendApi()) {
-      ScaffoldMessenger.of(context).showSnackBar(
+      AppFeedback.showSnackBar(context, 
         const SnackBar(
           content: Text('Floor management requires backend API mode.'),
         ),
@@ -2217,9 +2364,10 @@ class _TablesScreenState extends State<TablesScreen> {
       await reload();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
+        AppFeedback.showSnackBar(
           context,
-        ).showSnackBar(SnackBar(content: Text('Could not load floors: $e')));
+          SnackBar(content: Text('Could not load floors: $e')),
+        );
       }
       return;
     }
@@ -2265,7 +2413,7 @@ class _TablesScreenState extends State<TablesScreen> {
                           setDialogState(() {});
                         } catch (e) {
                           if (context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
+                            AppFeedback.showSnackBar(context, 
                               SnackBar(
                                 content: Text('Could not add floor: $e'),
                               ),
@@ -2312,7 +2460,7 @@ class _TablesScreenState extends State<TablesScreen> {
                               setDialogState(() {});
                             } catch (e) {
                               if (context.mounted) {
-                                ScaffoldMessenger.of(context).showSnackBar(
+                                AppFeedback.showSnackBar(context, 
                                   SnackBar(
                                     content: Text('Could not update floor: $e'),
                                   ),
@@ -2345,6 +2493,7 @@ class _TablesScreenState extends State<TablesScreen> {
       length: 4,
       child: Scaffold(
         appBar: AppBar(
+          toolbarHeight: 48,
           title: const Text('Restaurant Table Management'),
           titleTextStyle: const TextStyle(
             color: AppColors.ink,
@@ -2367,11 +2516,6 @@ class _TablesScreenState extends State<TablesScreen> {
               icon: const Icon(Icons.refresh_rounded),
               onPressed: _loadTables,
             ),
-            IconButton(
-              tooltip: 'Add a table',
-              icon: const Icon(Icons.add_business_outlined),
-              onPressed: () => _showTableConfigDialog(),
-            ),
             const SizedBox(width: 8),
           ],
           bottom: const TabBar(
@@ -2386,24 +2530,31 @@ class _TablesScreenState extends State<TablesScreen> {
             ),
             dividerColor: AppColors.line,
             tabs: [
-              Tab(icon: Icon(Icons.grid_view), text: 'Table Layout Grid'),
               Tab(
-                icon: Icon(Icons.calendar_view_day),
+                height: 56,
+                icon: Icon(Icons.grid_view, size: 19),
+                text: 'Table Layout Grid',
+              ),
+              Tab(
+                height: 56,
+                icon: Icon(Icons.calendar_view_day, size: 19),
                 text: 'Booking Time Grid',
               ),
               Tab(
-                icon: Icon(Icons.bookmark_added_outlined),
+                height: 56,
+                icon: Icon(Icons.bookmark_added_outlined, size: 19),
                 text: 'Booked / Reserved',
               ),
               Tab(
-                icon: Icon(Icons.pause_circle_outline),
+                height: 56,
+                icon: Icon(Icons.pause_circle_outline, size: 19),
                 text: 'Active Hold Orders',
               ),
             ],
           ),
         ),
         body: _isLoading
-            ? const Center(child: CircularProgressIndicator())
+            ? const AppPageSkeleton(type: AppSkeletonType.grid)
             : TabBarView(
                 children: [
                   _buildTableLayoutGridTab(),
@@ -2412,14 +2563,6 @@ class _TablesScreenState extends State<TablesScreen> {
                   _buildHoldOrdersTab(),
                 ],
               ),
-        floatingActionButton: FloatingActionButton.extended(
-          heroTag: 'fab_add_table',
-          onPressed: () => _showTableConfigDialog(),
-          backgroundColor: AppColors.primary,
-          foregroundColor: Colors.white,
-          icon: const Icon(Icons.add),
-          label: const Text('Add Table'),
-        ),
       ),
     );
   }
@@ -2489,9 +2632,9 @@ class _TablesScreenState extends State<TablesScreen> {
         children: [
           Padding(
             padding: EdgeInsets.fromLTRB(
-              compact ? 14 : 22,
-              compact ? 16 : 22,
-              compact ? 14 : 22,
+              compact ? 10 : 16,
+              compact ? 7 : 10,
+              compact ? 10 : 16,
               0,
             ),
             child: Column(
@@ -2507,7 +2650,7 @@ class _TablesScreenState extends State<TablesScreen> {
                             'Dining floor',
                             style: TextStyle(
                               color: AppColors.ink,
-                              fontSize: compact ? 19 : 22,
+                              fontSize: compact ? 18 : 20,
                               fontWeight: FontWeight.w700,
                               letterSpacing: -.55,
                             ),
@@ -2558,13 +2701,13 @@ class _TablesScreenState extends State<TablesScreen> {
                     ),
                   ],
                 ),
-                const SizedBox(height: 16),
+                SizedBox(height: compact ? 6 : 8),
                 SizedBox(
-                  height: compact ? 68 : 78,
+                  height: 60,
                   child: ListView.separated(
                     scrollDirection: Axis.horizontal,
                     itemCount: statuses.length,
-                    separatorBuilder: (_, _) => const SizedBox(width: 9),
+                    separatorBuilder: (_, _) => const SizedBox(width: 7),
                     itemBuilder: (context, index) => _buildKpiCard(
                       statuses[index].label,
                       '${statuses[index].count}',
@@ -2574,10 +2717,10 @@ class _TablesScreenState extends State<TablesScreen> {
                     ),
                   ),
                 ),
-                const SizedBox(height: 13),
+                const SizedBox(height: 6),
                 if (_sections.length > 1)
                   SizedBox(
-                    height: 36,
+                    height: 32,
                     child: ListView.separated(
                       scrollDirection: Axis.horizontal,
                       itemCount: _sections.length,
@@ -2611,7 +2754,7 @@ class _TablesScreenState extends State<TablesScreen> {
                       },
                     ),
                   ),
-                const SizedBox(height: 13),
+                const SizedBox(height: 6),
                 LayoutBuilder(
                   builder: (context, constraints) {
                     final search = TextField(
@@ -2643,6 +2786,17 @@ class _TablesScreenState extends State<TablesScreen> {
                     final controls = Wrap(
                       spacing: 8,
                       children: [
+                        ElevatedButton.icon(
+                          onPressed: () => _showTableConfigDialog(),
+                          icon: const Icon(Icons.add, size: 17),
+                          label: const Text('Add Table'),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppColors.primary,
+                            foregroundColor: Colors.white,
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(horizontal: 12),
+                          ),
+                        ),
                         _filterDropdown<String>(
                           value: _capacityFilter,
                           hint: 'Capacity',
@@ -2696,7 +2850,7 @@ class _TablesScreenState extends State<TablesScreen> {
                     );
                   },
                 ),
-                const SizedBox(height: 11),
+                const SizedBox(height: 5),
                 if (!compact)
                   Row(
                     children: [
@@ -2725,7 +2879,7 @@ class _TablesScreenState extends State<TablesScreen> {
                       ),
                     ],
                   ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 6),
               ],
             ),
           ),
@@ -2789,7 +2943,7 @@ class _TablesScreenState extends State<TablesScreen> {
                     ),
                     gridDelegate:
                         const SliverGridDelegateWithMaxCrossAxisExtent(
-                          maxCrossAxisExtent: 350,
+                          maxCrossAxisExtent: 420,
                           mainAxisExtent: 250,
                           crossAxisSpacing: 10,
                           mainAxisSpacing: 10,
@@ -2867,7 +3021,7 @@ class _TablesScreenState extends State<TablesScreen> {
       borderRadius: BorderRadius.circular(13),
       child: Container(
         width: 154,
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
         decoration: BoxDecoration(
           color: isSelected ? color.withValues(alpha: .08) : Colors.white,
           borderRadius: BorderRadius.circular(13),

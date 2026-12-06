@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
@@ -11,9 +12,12 @@ import '../core/database/database_helper.dart';
 import '../models/order_model.dart';
 import '../models/table_model.dart';
 import '../repositories/order_api_repository.dart';
+import '../repositories/restaurant_repository.dart';
 import '../repositories/table_repository.dart';
 import '../services/backend_api_client.dart';
 import '../services/sync_service.dart';
+import '../services/dashboard_activity.dart';
+import '../widgets/app_loaders.dart';
 
 class OverviewScreen extends StatefulWidget {
   const OverviewScreen({super.key});
@@ -26,7 +30,11 @@ class _OverviewScreenState extends State<OverviewScreen> {
   bool _isLoading = true;
   bool _revenueVisible = true;
   bool _hasTrend = false;
-  String _username = 'there';
+  String _branchName = 'Your restaurant';
+  DateTime _currentTime = DateTime.now();
+  bool _branchDetailsLoaded = false;
+  String _role = 'STAFF';
+  Set<String> _permissions = {};
   int _rangeDays = 7;
   double _totalSales = 0;
   double? _averageOrder;
@@ -37,19 +45,28 @@ class _OverviewScreenState extends State<OverviewScreen> {
   List<double?> _trend = [];
   List<OrderModel> _recentOrders = [];
   StreamSubscription? _syncSubscription;
+  Timer? _clockTimer;
 
   @override
   void initState() {
     super.initState();
+    DashboardActivity.register('/dashboard', _loadOverviewData);
     _loadOverviewData();
+    _clockTimer = Timer.periodic(const Duration(minutes: 1), (_) {
+      if (mounted) setState(() => _currentTime = DateTime.now());
+    });
     _syncSubscription = SyncService.instance.syncEvents.listen((_) {
-      if (mounted) _loadOverviewData();
+      if (mounted && DashboardActivity.isActive('/dashboard')) {
+        _loadOverviewData();
+      }
     });
   }
 
   @override
   void dispose() {
     _syncSubscription?.cancel();
+    _clockTimer?.cancel();
+    DashboardActivity.unregister('/dashboard');
     super.dispose();
   }
 
@@ -58,6 +75,17 @@ class _OverviewScreenState extends State<OverviewScreen> {
     if (item is Map && item['visible'] == false) return null;
     final value = item is Map ? item['value'] : item;
     return value is num ? value.toDouble() : double.tryParse('$value');
+  }
+
+  Set<String> _readPermissions(String? raw) {
+    if (raw == null) return {};
+    try {
+      return (jsonDecode(raw) as List)
+          .map((permission) => permission.toString())
+          .toSet();
+    } catch (_) {
+      return {};
+    }
   }
 
   Future<Map<String, dynamic>> _summaryFor(int branchId, DateTime date) async {
@@ -80,9 +108,32 @@ class _OverviewScreenState extends State<OverviewScreen> {
     if (mounted) setState(() => _isLoading = true);
     try {
       final prefs = await SharedPreferences.getInstance();
-      final username = prefs.getString('username') ?? 'there';
+      final role = RoleNames.canonical(prefs.getString('role') ?? 'STAFF');
+      final permissions = _readPermissions(prefs.getString('permissions'));
       final branchId = DatabaseHelper.currentRestaurantId;
       if (branchId == null) throw StateError('No branch selected');
+      if (!_branchDetailsLoaded) {
+        try {
+          final branches = await RestaurantRepository().getRestaurants();
+          final matchingBranches = branches
+              .where((item) => '${item['id']}' == '$branchId')
+              .toList();
+          _branchDetailsLoaded = true;
+          if (mounted) {
+            final branch = matchingBranches.isEmpty
+                ? null
+                : matchingBranches.first;
+            setState(() {
+              _branchName =
+                  branch?['name']?.toString().trim().isNotEmpty == true
+                  ? branch!['name'].toString().trim()
+                  : 'Branch $branchId';
+            });
+          }
+        } catch (_) {
+          // Keep the dashboard usable if branch details are temporarily unavailable.
+        }
+      }
 
       if (await ApiMode.useBackendApi()) {
         final today = DateTime.now();
@@ -110,7 +161,8 @@ class _OverviewScreenState extends State<OverviewScreen> {
         }).toList();
         if (!mounted) return;
         setState(() {
-          _username = username;
+          _role = role;
+          _permissions = permissions;
           _revenueVisible = revenue != null;
           _totalSales = revenue ?? 0;
           _averageOrder = avg;
@@ -138,11 +190,13 @@ class _OverviewScreenState extends State<OverviewScreen> {
         });
       } else {
         final db = await DatabaseHelper.instance.database;
+        final today = DateFormat('yyyy-MM-dd').format(DateTime.now());
         final salesRes = await db.rawQuery(
-          "SELECT SUM(total_amount) as total FROM orders WHERE restaurant_id = ? AND payment_status = 'Paid'",
-          [branchId],
+          "SELECT SUM(total_amount) as total, COUNT(*) as count FROM orders WHERE restaurant_id = ? AND payment_status = 'Paid' AND substr(order_time, 1, 10) = ?",
+          [branchId, today],
         );
         final totalSales = (salesRes.first['total'] as num?)?.toDouble() ?? 0;
+        final paidOrders = (salesRes.first['count'] as num?)?.toInt() ?? 0;
         final liveRes = await db.rawQuery(
           "SELECT COUNT(*) as count FROM orders WHERE restaurant_id = ? AND status IN ('Received', 'Sent to Kitchen', 'Preparing', 'Ready', 'Cooking', 'Billing Pending')",
           [branchId],
@@ -171,8 +225,10 @@ class _OverviewScreenState extends State<OverviewScreen> {
         );
         if (!mounted) return;
         setState(() {
-          _username = username;
+          _role = role;
+          _permissions = permissions;
           _totalSales = totalSales;
+          _averageOrder = paidOrders == 0 ? null : totalSales / paidOrders;
           _revenueVisible = true;
           _liveOrdersCount = (liveRes.first['count'] as num?)?.toInt() ?? 0;
           _occupiedTablesCount =
@@ -229,9 +285,7 @@ class _OverviewScreenState extends State<OverviewScreen> {
     final width = MediaQuery.sizeOf(context).width;
     final compact = width < 700;
     if (_isLoading) {
-      return const Center(
-        child: CircularProgressIndicator(color: AppColors.orange),
-      );
+      return const AppPageSkeleton(type: AppSkeletonType.dashboard);
     }
     return RefreshIndicator(
       color: AppColors.orange,
@@ -255,9 +309,11 @@ class _OverviewScreenState extends State<OverviewScreen> {
                   compact,
                 ).animate().fadeIn().slideY(begin: -.04),
                 const SizedBox(height: 22),
-                _welcomeCard(compact),
+                _branchHeader(compact),
                 const SizedBox(height: 22),
                 _metricGrid(width),
+                const SizedBox(height: 18),
+                _quickActions(),
                 const SizedBox(height: 22),
                 _mainPanels(context, width),
                 const SizedBox(height: 22),
@@ -276,8 +332,15 @@ class _OverviewScreenState extends State<OverviewScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
-              'Owner dashboard',
+            Text(
+              switch (_role) {
+                'CHEF' => 'Kitchen dashboard',
+                'INVENTORY_MANAGER' => 'Inventory dashboard',
+                'MANAGER' => 'Manager dashboard',
+                'CASHIER' => 'Cashier dashboard',
+                'WAITER' => 'Service dashboard',
+                _ => 'Owner dashboard',
+              },
               style: TextStyle(
                 color: AppColors.ink,
                 fontSize: 23,
@@ -325,143 +388,158 @@ class _OverviewScreenState extends State<OverviewScreen> {
         ),
       );
 
-  Widget _welcomeCard(bool compact) => Container(
-    width: double.infinity,
-    clipBehavior: Clip.antiAlias,
-    decoration: BoxDecoration(
-      gradient: const LinearGradient(
-        colors: [AppColors.charcoal, Color(0xFF343536), Color(0xFF463328)],
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
+  Widget _quickActions() {
+    final actions = <
+      ({String label, IconData icon, String route, List<String> permissions})
+    >[
+      (
+        label: 'New order',
+        icon: Icons.add_shopping_cart_rounded,
+        route: '/dashboard/waiter_order',
+        permissions: ['order:create'],
       ),
-      borderRadius: BorderRadius.circular(20),
-      boxShadow: const [
-        BoxShadow(
-          color: Color(0x1A202326),
-          blurRadius: 24,
-          offset: Offset(0, 12),
-        ),
-      ],
-    ),
-    child: Stack(
+      (
+        label: 'Kitchen',
+        icon: Icons.soup_kitchen_outlined,
+        route: '/dashboard/kitchen',
+        permissions: ['kot:view'],
+      ),
+      (
+        label: 'Inventory',
+        icon: Icons.inventory_2_outlined,
+        route: '/dashboard/inventory',
+        permissions: ['inventory:view'],
+      ),
+      (
+        label: 'Analytics',
+        icon: Icons.analytics_outlined,
+        route: '/dashboard/analytics',
+        permissions: [
+          'report:sales',
+          'report:kitchen',
+          'report:inventory',
+          'report:finance',
+        ],
+      ),
+    ];
+    final available = actions
+        .where((action) => action.permissions.any(_permissions.contains))
+        .toList();
+    if (available.isEmpty) return const SizedBox.shrink();
+    return Wrap(
+      spacing: 10,
+      runSpacing: 10,
       children: [
-        Positioned(
-          right: compact ? -75 : 110,
-          top: -105,
-          child: Container(
-            width: 260,
-            height: 260,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              border: Border.all(
-                color: Colors.white.withValues(alpha: .06),
-                width: 35,
+        for (final action in available)
+          OutlinedButton.icon(
+            onPressed: () => context.go(action.route),
+            icon: Icon(action.icon, size: 17),
+            label: Text(action.label),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: AppColors.ink,
+              backgroundColor: Colors.white,
+              side: const BorderSide(color: AppColors.line),
+              padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 13),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
               ),
             ),
           ),
-        ),
-        Padding(
-          padding: EdgeInsets.all(compact ? 20 : 27),
-          child: compact
-              ? Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _welcomeCopy(),
-                    const SizedBox(height: 18),
-                    _todayBadge(),
-                  ],
-                )
-              : Row(
-                  children: [
-                    Expanded(child: _welcomeCopy()),
-                    _todayBadge(),
-                  ],
-                ),
-        ),
       ],
+    );
+  }
+
+  Widget _branchHeader(bool compact) => Container(
+    width: double.infinity,
+    padding: EdgeInsets.symmetric(
+      horizontal: compact ? 16 : 22,
+      vertical: compact ? 15 : 18,
     ),
-  ).animate().fadeIn(delay: 80.ms).slideY(begin: .035);
-
-  Widget _welcomeCopy() => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Row(
-        children: [
-          Container(
-            width: 7,
-            height: 7,
-            decoration: const BoxDecoration(
-              color: Color(0xFF82C995),
-              shape: BoxShape.circle,
-            ),
-          ),
-          const SizedBox(width: 8),
-          const Text(
-            'YOUR RESTAURANT, AT A GLANCE',
-            style: TextStyle(
-              color: Color(0xFFE8A783),
-              fontSize: 9,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 1.3,
-            ),
-          ),
-        ],
-      ),
-      const SizedBox(height: 11),
-      Text(
-        'Good ${DateTime.now().hour < 12
-            ? 'morning'
-            : DateTime.now().hour < 17
-            ? 'afternoon'
-            : 'evening'}, $_username',
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: const TextStyle(
-          color: Colors.white,
-          fontSize: 26,
-          fontWeight: FontWeight.w700,
-          letterSpacing: -.65,
-        ),
-      ),
-      const SizedBox(height: 6),
-      const Text(
-        'A clear view of today’s service and performance.',
-        style: TextStyle(color: Color(0xFFCFD0D0), fontSize: 12),
-      ),
-    ],
-  );
-
-  Widget _todayBadge() => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 12),
     decoration: BoxDecoration(
-      color: Colors.white.withValues(alpha: .08),
-      borderRadius: BorderRadius.circular(13),
-      border: Border.all(color: Colors.white.withValues(alpha: .12)),
-    ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Text(
-          'TODAY',
-          style: TextStyle(
-            color: Color(0xFFB9BABC),
-            fontSize: 9,
-            fontWeight: FontWeight.w700,
-            letterSpacing: 1.1,
-          ),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          DateFormat('EEE, d MMM').format(DateTime.now()),
-          style: const TextStyle(
-            color: Colors.white,
-            fontSize: 13,
-            fontWeight: FontWeight.w600,
-          ),
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(16),
+      border: Border.all(color: AppColors.line),
+      boxShadow: const [
+        BoxShadow(
+          color: Color(0x080D1117),
+          blurRadius: 12,
+          offset: Offset(0, 4),
         ),
       ],
     ),
-  );
+    child: Row(
+      children: [
+        Container(
+          width: 44,
+          height: 44,
+          decoration: BoxDecoration(
+            color: AppColors.orangeLight,
+            borderRadius: BorderRadius.circular(13),
+          ),
+          child: const Icon(
+            Icons.restaurant_rounded,
+            color: AppColors.orange,
+            size: 22,
+          ),
+        ),
+        const SizedBox(width: 13),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                _branchName,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: AppColors.ink,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 3),
+              const Text(
+                'Restaurant branch',
+                style: TextStyle(color: AppColors.muted, fontSize: 11),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(width: 12),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            Text(
+              DateFormat('h:mm').format(_currentTime),
+              style: const TextStyle(
+                color: AppColors.ink,
+                fontSize: 24,
+                fontWeight: FontWeight.w700,
+                letterSpacing: -.6,
+              ),
+            ),
+            Text(
+              DateFormat('a').format(_currentTime),
+              style: const TextStyle(
+                color: AppColors.muted,
+                fontSize: 10,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const Text(
+              'LOCAL TIME',
+              style: TextStyle(
+                color: AppColors.muted,
+                fontSize: 8,
+                fontWeight: FontWeight.w700,
+                letterSpacing: .6,
+              ),
+            ),
+          ],
+        ),
+      ],
+    ),
+  ).animate().fadeIn(delay: 80.ms).slideY(begin: .025);
 
   Widget _metricGrid(double width) {
     final columns = width >= 1330
