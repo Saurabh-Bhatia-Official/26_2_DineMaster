@@ -76,6 +76,7 @@ class BookingControllerTest {
         branch.setName("Reservation API branch");
         branch.setCode("RESERVE");
         branch.setTenantId(tenant.getId());
+        branch.setTimezone("Asia/Kolkata");
         branchId = branches.saveAndFlush(branch).getId();
 
         DiningTable table = new DiningTable();
@@ -137,9 +138,65 @@ class BookingControllerTest {
         assertThat(bookings.findById(booking.getId())).isEmpty();
     }
 
+    @Test
+    @WithMockUser(username = "reservation-owner", authorities = {
+            "reservation:create", "reservation:update"
+    })
+    void pastBookingsAreRejectedForCreateAndUpdate() throws Exception {
+        String message = "You cannot book a table for a past date or time. Please select a future date and time.";
+        String futureRequest = bookingJson(
+                tableId, branchId, "Pending", 2, OffsetDateTime.now().plusDays(1));
+
+        mockMvc.perform(post("/api/v1/reservations")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(futureRequest))
+                .andExpect(status().isCreated());
+
+        Booking booking = bookings.findByRestaurant_IdOrderByBookingTimeAsc(branchId).getFirst();
+        mockMvc.perform(put("/api/v1/reservations/{id}", booking.getId())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(bookingJson(
+                                tableId, branchId, "Confirmed", 2, OffsetDateTime.now().minusDays(1))))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.message").value(message));
+
+        mockMvc.perform(post("/api/v1/reservations")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(bookingJson(
+                                tableId, branchId, "Pending", 2, OffsetDateTime.now().minusDays(1))))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.message").value(message));
+
+        assertThat(bookings.findById(booking.getId()).orElseThrow().getBookingTime())
+                .isAfter(OffsetDateTime.now());
+        assertThat(bookings.findByRestaurant_IdOrderByBookingTimeAsc(branchId)).hasSize(1);
+    }
+
+    @Test
+    @WithMockUser(username = "reservation-owner", authorities = {
+            "dashboard:view", "table:view", "order:view", "report:sales"
+    })
+    void dashboardSummaryReturnsAggregatedTableAndOrderCounts() throws Exception {
+        DiningTable table = tables.findById(tableId).orElseThrow();
+        table.setStatus("Occupied");
+        tables.saveAndFlush(table);
+
+        mockMvc.perform(get("/api/v1/dashboard/summary")
+                        .param("branchId", branchId.toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.metrics.activeTableCount").value(1))
+                .andExpect(jsonPath("$.metrics.occupiedTableCount").value(1))
+                .andExpect(jsonPath("$.metrics.liveOrdersCount").value(0));
+    }
+
     private static String bookingJson(Long tableId, Long branchId, String status, int guestCount) {
+        return bookingJson(tableId, branchId, status, guestCount, OffsetDateTime.now().plusDays(1));
+    }
+
+    private static String bookingJson(
+            Long tableId, Long branchId, String status, int guestCount, OffsetDateTime bookingTime) {
         return """
                 {"tableId":%d,"customerName":"Test Guest","customerPhone":"555-1234","guestCount":%d,"bookingTime":"%s","status":"%s","restaurantId":%d}
-                """.formatted(tableId, guestCount, OffsetDateTime.now().plusDays(1), status, branchId);
+                """.formatted(tableId, guestCount, bookingTime, status, branchId);
     }
 }

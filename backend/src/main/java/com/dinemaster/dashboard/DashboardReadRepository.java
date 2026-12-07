@@ -23,19 +23,27 @@ public class DashboardReadRepository {
                 branchId, start, end);
     }
 
-    public long activeTables(Long branchId) {
-        Long count = jdbc.queryForObject("""
-                SELECT COUNT(*) FROM tables
+    public TableCounts tableCounts(Long branchId) {
+        return jdbc.queryForObject("""
+                SELECT COUNT(*) AS active_count,
+                       COALESCE(SUM(CASE
+                           WHEN UPPER(REPLACE(status, ' ', '_')) NOT IN ('AVAILABLE', 'OUT_OF_SERVICE')
+                           THEN 1 ELSE 0 END), 0) AS occupancy_count,
+                       COALESCE(SUM(CASE WHEN UPPER(status) = 'OCCUPIED' THEN 1 ELSE 0 END), 0) AS occupied_count
+                FROM tables
                 WHERE restaurant_id = ? AND is_active = TRUE
-                """, Long.class, branchId);
-        return count == null ? 0 : count;
+                """, (rs, row) -> new TableCounts(
+                        rs.getLong("active_count"),
+                        rs.getLong("occupancy_count"),
+                        rs.getLong("occupied_count")),
+                branchId);
     }
 
-    public long occupiedTables(Long branchId) {
+    public long liveOrders(Long branchId) {
         Long count = jdbc.queryForObject("""
-                SELECT COUNT(*) FROM tables
-                WHERE restaurant_id = ? AND is_active = TRUE
-                  AND UPPER(REPLACE(status, ' ', '_')) NOT IN ('AVAILABLE', 'OUT_OF_SERVICE')
+                SELECT COUNT(*) FROM orders
+                WHERE restaurant_id = ?
+                  AND status IN ('Received', 'Sent to Kitchen', 'Preparing', 'Cooking', 'Ready', 'Billing Pending')
                 """, Long.class, branchId);
         return count == null ? 0 : count;
     }
@@ -64,5 +72,6 @@ public class DashboardReadRepository {
     }
 
     public record RevenueAggregate(BigDecimal amount, long eligibleOrders) { }
+    public record TableCounts(long active, long occupancy, long occupied) { }
     public record DailyRevenue(LocalDate date, BigDecimal revenue) { }
 }

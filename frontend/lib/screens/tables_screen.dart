@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:qr_flutter/qr_flutter.dart';
+import '../core/booking/booking_time_rules.dart';
 import '../repositories/table_repository.dart';
 import '../repositories/order_api_repository.dart';
 import '../repositories/user_repository.dart';
@@ -60,7 +61,10 @@ class _TablesScreenState extends State<TablesScreen> {
   String _sortBy = 'Table Number';
   DateTime _selectedGridDate = DateTime.now();
   TableModel? _selectedGridTable;
-  int? _selectedTimeSlotHour;
+  TimeOfDay? _selectedTimeSlot;
+  String _restaurantTimezoneId = 'Asia/Kolkata';
+  List<Map<String, dynamic>> _branchHours = [];
+  int? _bookingSettingsRestaurantId;
   String _gridTableSearch = '';
   String _gridSectionFilter = 'All';
 
@@ -233,6 +237,39 @@ class _TablesScreenState extends State<TablesScreen> {
           if (current == null || order.orderTime.compareTo(current.orderTime) > 0) {
             activeOrdersByTable[tableId] = order;
           }
+        }
+        if (_bookingSettingsRestaurantId != restaurantId) {
+          final branchResponse = await api.getJson(
+            '/api/v1/branches/$restaurantId',
+          );
+          if (branchResponse is! Map) {
+            throw const FormatException(
+              'Expected restaurant details from the backend',
+            );
+          }
+          final timezoneId = branchResponse['timezone']?.toString().trim();
+          if (timezoneId == null || timezoneId.isEmpty) {
+            throw const FormatException(
+              'Restaurant timezone is not configured',
+            );
+          }
+          final hoursResponse = await api.getJson(
+            '/api/v1/branches/$restaurantId/hours',
+          );
+          if (hoursResponse is! List) {
+            throw const FormatException(
+              'Expected restaurant hours from the backend',
+            );
+          }
+          final branchHours = hoursResponse
+              .whereType<Map>()
+              .map((row) => Map<String, dynamic>.from(row))
+              .toList();
+          final branchNow = BookingTimeRules.now(timezoneId);
+          _restaurantTimezoneId = timezoneId;
+          _branchHours = branchHours;
+          _selectedGridDate = BookingTimeRules.dateOnly(timezoneId, branchNow);
+          _bookingSettingsRestaurantId = restaurantId;
         }
 
         final response = await api.getJson(
@@ -1573,6 +1610,45 @@ class _TablesScreenState extends State<TablesScreen> {
     );
   }
 
+  List<TimeOfDay> _bookingSlotsFor(DateTime date, {DateTime? now}) {
+    return BookingTimeRules.availableSlots(
+      timezoneId: _restaurantTimezoneId,
+      date: date,
+      branchHours: _branchHours,
+      now: now,
+    );
+  }
+
+  Future<TimeOfDay?> _selectBookingTime(
+    BuildContext dialogContext,
+    DateTime date,
+  ) async {
+    final slots = _bookingSlotsFor(date);
+    if (slots.isEmpty) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        const SnackBar(
+          content: Text('No future booking times are available for this date.'),
+        ),
+      );
+      return null;
+    }
+
+    return showDialog<TimeOfDay>(
+      context: dialogContext,
+      builder: (context) => SimpleDialog(
+        title: const Text('Select time'),
+        children: slots
+            .map(
+              (slot) => SimpleDialogOption(
+                onPressed: () => Navigator.pop(context, slot),
+                child: Text(slot.format(context)),
+              ),
+            )
+            .toList(),
+      ),
+    );
+  }
+
   // Reservation Dialog
   void _showReservationDialog(
     TableModel table, [
@@ -1591,11 +1667,27 @@ class _TablesScreenState extends State<TablesScreen> {
     final notesCtrl = TextEditingController(
       text: existingBooking?['notes']?.toString() ?? '',
     );
-    DateTime date = initialDate ?? DateTime.now();
+    final branchNow = BookingTimeRules.now(_restaurantTimezoneId);
+    final branchToday = BookingTimeRules.dateOnly(
+      _restaurantTimezoneId,
+      branchNow,
+    );
+    DateTime date = initialDate ?? branchNow;
+    if (BookingTimeRules.dateOnly(
+      _restaurantTimezoneId,
+      date,
+    ).isBefore(branchToday)) {
+      date = branchNow;
+    }
     TimeOfDay time = initialDate != null
         ? TimeOfDay.fromDateTime(initialDate)
-        : TimeOfDay.now();
+        : TimeOfDay.fromDateTime(branchNow);
     bool isSaving = false;
+    final initialSlots = _bookingSlotsFor(date);
+    if (!initialSlots.any((slot) => BookingTimeRules.isSameTime(slot, time)) &&
+        initialSlots.isNotEmpty) {
+      time = initialSlots.first;
+    }
 
     showDialog(
       context: context,
@@ -1664,12 +1756,21 @@ class _TablesScreenState extends State<TablesScreen> {
                           final picked = await showDatePicker(
                             context: context,
                             initialDate: date,
-                            firstDate: DateTime.now(),
-                            lastDate: DateTime.now().add(
-                              const Duration(days: 60),
-                            ),
+                            firstDate: branchToday,
+                            lastDate: DateTime(2100, 12, 31),
                           );
-                          if (picked != null) setDlgState(() => date = picked);
+                          if (picked != null) {
+                            setDlgState(() {
+                              date = picked;
+                              final slots = _bookingSlotsFor(date);
+                              if (!slots.any(
+                                (slot) =>
+                                    BookingTimeRules.isSameTime(slot, time),
+                              )) {
+                                if (slots.isNotEmpty) time = slots.first;
+                              }
+                            });
+                          }
                         },
                       ),
                     ),
@@ -1679,9 +1780,9 @@ class _TablesScreenState extends State<TablesScreen> {
                         icon: const Icon(Icons.access_time, size: 16),
                         label: Text(time.format(context)),
                         onPressed: () async {
-                          final picked = await showTimePicker(
-                            context: context,
-                            initialTime: time,
+                          final picked = await _selectBookingTime(
+                            context,
+                            date,
                           );
                           if (picked != null) setDlgState(() => time = picked);
                         },
@@ -1720,13 +1821,35 @@ class _TablesScreenState extends State<TablesScreen> {
                   return;
                 }
 
-                final bookingStart = DateTime(
-                  date.year,
-                  date.month,
-                  date.day,
-                  time.hour,
-                  time.minute,
+                final bookingStart = BookingTimeRules.at(
+                  _restaurantTimezoneId,
+                  date,
+                  time,
                 );
+                final now = BookingTimeRules.now(_restaurantTimezoneId);
+                if (!bookingStart.isAfter(now)) {
+                  AppFeedback.showSnackBar(context,
+                    const SnackBar(
+                      content: Text(
+                        'You cannot book a table for a past date or time. Please select a future date and time.',
+                      ),
+                      backgroundColor: Colors.red,
+                    ),
+                  );
+                  return;
+                }
+                final availableSlots = _bookingSlotsFor(date, now: now);
+                if (!availableSlots.any(
+                  (slot) => BookingTimeRules.isSameTime(slot, time),
+                )) {
+                  AppFeedback.showSnackBar(context,
+                    const SnackBar(
+                      content: Text('Please select an available booking time.'),
+                      backgroundColor: Colors.red,
+                    ),
+                  );
+                  return;
+                }
                 final bookingEnd = bookingStart.add(const Duration(hours: 1));
                 final restaurantId = DatabaseHelper.currentRestaurantId ?? 1;
 
@@ -1791,12 +1914,9 @@ class _TablesScreenState extends State<TablesScreen> {
                       }
                     }
 
-                    final offset = bookingStart.timeZoneOffset;
-                    final sign = offset.isNegative ? '-' : '+';
-                    final offsetText =
-                        '$sign${offset.inHours.abs().toString().padLeft(2, '0')}:${(offset.inMinutes.abs() % 60).toString().padLeft(2, '0')}';
-                    final bookingTime =
-                        "${DateFormat("yyyy-MM-dd'T'HH:mm:ss").format(bookingStart)}$offsetText";
+                    final bookingTime = BookingTimeRules.toIso8601String(
+                      bookingStart,
+                    );
 
                     final payload = <String, dynamic>{
                       'tableId': table.id,
@@ -1873,7 +1993,9 @@ class _TablesScreenState extends State<TablesScreen> {
                       'guest_count':
                           int.tryParse(guestsCtrl.text.trim()) ??
                           table.capacity,
-                      'booking_time': bookingStart.toIso8601String(),
+                      'booking_time': BookingTimeRules.toIso8601String(
+                        bookingStart,
+                      ),
                       'status': 'Confirmed',
                       'notes': notesCtrl.text.trim().isNotEmpty
                           ? notesCtrl.text.trim()
@@ -1892,7 +2014,6 @@ class _TablesScreenState extends State<TablesScreen> {
                     }
                   }
 
-                  final now = DateTime.now();
                   if (!now.isBefore(bookingStart) && now.isBefore(bookingEnd)) {
                     await _tableRepository.updateTableStatus(
                       table.id!,
@@ -2271,8 +2392,8 @@ class _TablesScreenState extends State<TablesScreen> {
       var parsedMenuUrl = Uri.parse(returnedMenuUrl);
       if (parsedMenuUrl.hasFragment) {
         final fragmentRoute = Uri.tryParse(parsedMenuUrl.fragment);
-        final routePath = fragmentRoute != null &&
-                fragmentRoute.path.startsWith('/')
+        final routePath =
+            fragmentRoute != null && fragmentRoute.path.startsWith('/')
             ? fragmentRoute.path
             : parsedMenuUrl.path;
         parsedMenuUrl = Uri(
@@ -4125,7 +4246,7 @@ class _TablesScreenState extends State<TablesScreen> {
                         onTap: () {
                           setState(() {
                             _selectedGridTable = t;
-                            _selectedTimeSlotHour = null;
+                            _selectedTimeSlot = null;
                           });
                         },
                         borderRadius: BorderRadius.circular(10),
@@ -4213,6 +4334,12 @@ class _TablesScreenState extends State<TablesScreen> {
   }
 
   Widget _buildDateNavigatorHeader() {
+    final branchNow = BookingTimeRules.now(_restaurantTimezoneId);
+    final branchToday = BookingTimeRules.dateOnly(
+      _restaurantTimezoneId,
+      branchNow,
+    );
+    final isToday = BookingTimeRules.isSameDate(_selectedGridDate, branchToday);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 10.0),
       color: Colors.white,
@@ -4243,13 +4370,15 @@ class _TablesScreenState extends State<TablesScreen> {
             IconButton(
               icon: const Icon(Icons.arrow_back_ios, size: 16),
               tooltip: 'Previous Day',
-              onPressed: () {
-                setState(
-                  () => _selectedGridDate = _selectedGridDate.subtract(
-                    const Duration(days: 1),
-                  ),
-                );
-              },
+              onPressed: isToday
+                  ? null
+                  : () {
+                      setState(
+                        () => _selectedGridDate = _selectedGridDate.subtract(
+                          const Duration(days: 1),
+                        ),
+                      );
+                    },
             ),
             OutlinedButton.icon(
               icon: const Icon(Icons.calendar_today, size: 14),
@@ -4265,10 +4394,15 @@ class _TablesScreenState extends State<TablesScreen> {
                 final picked = await showDatePicker(
                   context: context,
                   initialDate: _selectedGridDate,
-                  firstDate: DateTime.now().subtract(const Duration(days: 30)),
-                  lastDate: DateTime.now().add(const Duration(days: 60)),
+                  firstDate: branchToday,
+                  lastDate: DateTime(2100, 12, 31),
                 );
-                if (picked != null) setState(() => _selectedGridDate = picked);
+                if (picked != null) {
+                  setState(() {
+                    _selectedGridDate = picked;
+                    _selectedTimeSlot = null;
+                  });
+                }
               },
             ),
             IconButton(
@@ -4293,7 +4427,7 @@ class _TablesScreenState extends State<TablesScreen> {
       onTap: () {
         setState(() {
           _selectedGridTable = table;
-          _selectedTimeSlotHour = null;
+          _selectedTimeSlot = null;
         });
       },
       borderRadius: BorderRadius.circular(12),
@@ -4444,7 +4578,7 @@ class _TablesScreenState extends State<TablesScreen> {
                   setState(() {
                     _selectedGridTable =
                         _enrichedTables.first['table'] as TableModel;
-                    _selectedTimeSlotHour = null;
+                    _selectedTimeSlot = null;
                   });
                 },
               ),
@@ -4456,12 +4590,7 @@ class _TablesScreenState extends State<TablesScreen> {
   }
 
   Widget _buildVerticalTimeSlotsGrid(TableModel table) {
-    const startHour = 10; // 10 AM
-    const endHour = 23; // 11 PM
-    final timeSlots = List.generate(
-      endHour - startHour + 1,
-      (index) => startHour + index,
-    );
+    final timeSlots = _bookingSlotsFor(_selectedGridDate);
 
     final selectedDateStr = DateFormat('yyyy-MM-dd').format(_selectedGridDate);
     final bookingsForDay = _bookingsList.where((b) {
@@ -4543,15 +4672,25 @@ class _TablesScreenState extends State<TablesScreen> {
 
         // Vertical List of Time Slots
         Expanded(
-          child: ListView.separated(
-            padding: const EdgeInsets.all(16),
-            itemCount: timeSlots.length,
-            separatorBuilder: (context, index) => const SizedBox(height: 10),
-            itemBuilder: (context, index) {
-              final h = timeSlots[index];
-              return _buildVerticalTimeSlotCard(table, h, bookingsForDay);
-            },
-          ),
+          child: timeSlots.isEmpty
+              ? const Center(
+                  child: Text(
+                    'No future booking times are available for this date.',
+                  ),
+                )
+              : ListView.separated(
+                  padding: const EdgeInsets.all(16),
+                  itemCount: timeSlots.length,
+                  separatorBuilder: (context, index) =>
+                      const SizedBox(height: 10),
+                  itemBuilder: (context, index) {
+                    return _buildVerticalTimeSlotCard(
+                      table,
+                      timeSlots[index],
+                      bookingsForDay,
+                    );
+                  },
+                ),
         ),
       ],
     );
@@ -4559,30 +4698,31 @@ class _TablesScreenState extends State<TablesScreen> {
 
   Widget _buildVerticalTimeSlotCard(
     TableModel table,
-    int h,
+    TimeOfDay time,
     List<Map<String, dynamic>> bookingsForDay,
   ) {
-    final hour12 = h > 12 ? h - 12 : (h == 0 ? 12 : h);
-    final ampm = h >= 12 ? 'PM' : 'AM';
-    final timeStr = '$hour12:00 $ampm';
+    final timeStr = time.format(context);
 
-    final now = DateTime.now();
+    final now = BookingTimeRules.now(_restaurantTimezoneId);
     final isCurrentHour =
-        now.hour == h &&
-        _selectedGridDate.day == now.day &&
-        _selectedGridDate.month == now.month &&
-        _selectedGridDate.year == now.year;
+        now.hour == time.hour &&
+        now.minute >= time.minute &&
+        BookingTimeRules.isSameDate(_selectedGridDate, now);
 
     final booking = bookingsForDay.firstWhere((b) {
       final bTime = DateTime.tryParse(b['booking_time'] as String? ?? '');
-      return bTime != null && bTime.hour == h;
+      return bTime != null &&
+          bTime.hour == time.hour &&
+          bTime.minute == time.minute;
     }, orElse: () => {});
     final isBooked = booking.isNotEmpty;
-    final isSelectedSlot = _selectedTimeSlotHour == h;
+    final isSelectedSlot =
+        _selectedTimeSlot != null &&
+        BookingTimeRules.isSameTime(_selectedTimeSlot!, time);
 
     return InkWell(
       onTap: () {
-        setState(() => _selectedTimeSlotHour = h);
+        setState(() => _selectedTimeSlot = time);
       },
       borderRadius: BorderRadius.circular(14),
       child: AnimatedContainer(
@@ -4868,13 +5008,11 @@ class _TablesScreenState extends State<TablesScreen> {
                   style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
                 ),
                 onPressed: () {
-                  setState(() => _selectedTimeSlotHour = h);
-                  final selectedDateTime = DateTime(
-                    _selectedGridDate.year,
-                    _selectedGridDate.month,
-                    _selectedGridDate.day,
-                    h,
-                    0,
+                  setState(() => _selectedTimeSlot = time);
+                  final selectedDateTime = BookingTimeRules.at(
+                    _restaurantTimezoneId,
+                    _selectedGridDate,
+                    time,
                   );
                   _showReservationDialog(table, selectedDateTime);
                 },

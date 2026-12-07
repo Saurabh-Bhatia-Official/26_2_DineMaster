@@ -50,12 +50,23 @@ public class CatalogCacheService {
         branchProducts.findByBranchId(branchId)
                 .forEach(config -> configs.put(config.getProductId(), config));
 
-        List<MenuCacheResponse.Category> menuCategories = new ArrayList<>();
-        for (Category category : categories.findAllByTenantIdAndDeletedAtIsNullOrderBySortOrderAscIdAsc(tenantId)) {
-            if (!category.isActive()) continue;
+        List<Category> activeCategories = categories
+                .findAllByTenantIdAndDeletedAtIsNullOrderBySortOrderAscIdAsc(tenantId).stream()
+                .filter(Category::isActive)
+                .toList();
+        List<Long> categoryIds = activeCategories.stream().map(Category::getId).toList();
+        Map<Long, List<Product>> productsByCategory = new HashMap<>();
+        if (!categoryIds.isEmpty()) {
+            products.findByRestaurant_IdAndCategoryRef_IdInAndAvailableTrue(branchId, categoryIds)
+                    .forEach(product -> productsByCategory
+                            .computeIfAbsent(product.getCategoryRef().getId(), ignored -> new ArrayList<>())
+                            .add(product));
+        }
+
+        List<MenuCacheResponse.Category> menuCategories = new ArrayList<>(activeCategories.size());
+        for (Category category : activeCategories) {
             List<MenuCacheResponse.MenuItem> items = new ArrayList<>();
-            for (Product product : products.findByRestaurant_IdAndCategoryRef_IdAndAvailableTrue(
-                    branchId, category.getId())) {
+            for (Product product : productsByCategory.getOrDefault(category.getId(), List.of())) {
                 BranchProduct config = configs.get(product.getId());
                 if (config != null && !config.isAvailable()) continue;
                 items.add(new MenuCacheResponse.MenuItem(product.getId(), product.getName(),
