@@ -79,6 +79,8 @@ A complete enterprise-grade Restaurant ERP & POS Management System built with Fl
 - **Multi-Restaurant / Multi-Branch**: Support for configuring and managing multiple restaurant outlets and branches.
 - **Role-Based Access Control (RBAC)**: Manage credentials and granular permissions for Admin, Manager, Cashier, Waiter, and Chef roles.
 - **Staff Shifts & Contact Profiles**: Track employee contact details, assigned shifts (Morning, Evening, Full Day), and active/inactive status.
+- **Staff Attendance & Overtime**: Schedule branch shifts, let staff check in/out, and review overtime minutes.
+- **Bill QR Customer Feedback**: Add a QR to invoice previews so customers can submit one 1–5 star review per bill.
 - **Database Backup & Restore**: Safe SQLite database backup, export, and migration utilities.
 - **Thermal Printer & Hardware Settings**: Network printer configuration (IP, Port, ESC/POS setup) and receipt layout settings.
 - **Theme & UI Customization**: Clean Modern Light Theme with gold & navy branding, responsive for desktop, tablet, and mobile.

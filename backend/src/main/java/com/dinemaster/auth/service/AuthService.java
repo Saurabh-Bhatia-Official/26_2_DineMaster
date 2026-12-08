@@ -173,6 +173,45 @@ public class AuthService {
     }
 
     @Transactional(noRollbackFor = AuthFailure.class)
+    public void verifySuperAdminPin(String rawUsername, String pin) {
+        String username = rawUsername == null ? "" : rawUsername.trim();
+        User user = users.findForAuthenticationByUsername(username).orElse(null);
+        if (user == null || !user.isActive() || !isPlatformAdmin(user)) {
+            audit.record(user == null ? null : user.getId(), username, "SUPER_ADMIN_PIN_GATE", false);
+            throw new AuthFailure(401, "PIN verification failed");
+        }
+        if (user.getPinHash() == null) {
+            audit.record(user.getId(), username, "SUPER_ADMIN_PIN_NOT_CONFIGURED", false);
+            throw new AuthFailure(409, "PIN is not configured");
+        }
+
+        OffsetDateTime now = OffsetDateTime.now();
+        if (user.getPinLockedUntil() != null && user.getPinLockedUntil().isAfter(now)) {
+            audit.record(user.getId(), username, "SUPER_ADMIN_PIN_GATE_LOCKED", false);
+            throw new AuthFailure(423, "PIN verification failed");
+        }
+        if (user.getPinHash() == null || pin == null || !pin.matches("[0-9]{6}")
+                || !passwordEncoder.matches(pin, user.getPinHash())) {
+            short failures = (short) (user.getPinFailedAttempts() + 1);
+            if (failures >= MAX_FAILURES) {
+                user.setPinFailedAttempts((short) 0);
+                user.setPinLockedUntil(now.plusMinutes(LOCK_MINUTES));
+            } else {
+                user.setPinFailedAttempts(failures);
+            }
+            users.save(user);
+            audit.record(user.getId(), username, "SUPER_ADMIN_PIN_GATE", false);
+            throw new AuthFailure(user.getPinLockedUntil() != null && user.getPinLockedUntil().isAfter(now)
+                    ? 423 : 401, "PIN verification failed");
+        }
+
+        user.setPinFailedAttempts((short) 0);
+        user.setPinLockedUntil(null);
+        users.save(user);
+        audit.record(user.getId(), username, "SUPER_ADMIN_PIN_GATE", true);
+    }
+
+    @Transactional(noRollbackFor = AuthFailure.class)
     public AuthSession refresh(String rawToken) {
         RefreshToken current = refreshTokens.findByTokenHashForUpdate(hash(rawToken))
                 .orElseThrow(() -> new AuthFailure(401, "Invalid refresh token"));

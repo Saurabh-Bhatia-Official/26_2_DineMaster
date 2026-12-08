@@ -26,6 +26,10 @@ import 'screens/guest_menu_screen.dart';
 import 'screens/live_tracking_screen.dart';
 import 'screens/customers_screen.dart';
 import 'screens/waiter_order_screen.dart';
+import 'screens/super_admin_screen.dart';
+import 'screens/guest_feedback_screen.dart';
+import 'screens/staff_attendance_screen.dart';
+import 'screens/feedback_management_screen.dart';
 import 'services/server_service.dart';
 import 'services/sync_engine.dart';
 import 'services/sync_service.dart';
@@ -70,8 +74,18 @@ GoRouter _buildRouter([String? initialLocation]) {
         ),
       ),
       GoRoute(
+        path: '/guest-feedback',
+        builder: (context, state) => GuestFeedbackScreen(
+          token: state.uri.queryParameters['t'] ?? '',
+        ),
+      ),
+      GoRoute(
         path: '/branch_selection',
         builder: (context, state) => const BranchSelectionScreen(),
+      ),
+      GoRoute(
+        path: '/super_admin',
+        builder: (context, state) => const SuperAdminScreen(),
       ),
       StatefulShellRoute.indexedStack(
         builder: (context, state, navigationShell) => DashboardScreen(
@@ -174,6 +188,18 @@ GoRouter _buildRouter([String? initialLocation]) {
             GoRoute(
             path: '/dashboard/user_management',
             builder: (context, state) => const UserManagementScreen(),
+            ),
+          ]),
+          StatefulShellBranch(routes: [
+            GoRoute(
+              path: '/dashboard/staff_attendance',
+              builder: (context, state) => const StaffAttendanceScreen(),
+            ),
+          ]),
+          StatefulShellBranch(routes: [
+            GoRoute(
+              path: '/dashboard/feedback',
+              builder: (context, state) => const FeedbackManagementScreen(),
             ),
           ]),
           StatefulShellBranch(routes: [

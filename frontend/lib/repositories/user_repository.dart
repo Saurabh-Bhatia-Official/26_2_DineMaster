@@ -58,6 +58,40 @@ class UserRepository {
     );
   }
 
+  Future<UserModel?> loginSuperAdmin(String username, String password) async {
+    try {
+      final response = await _apiClient.postJson(
+        '/api/v1/auth/super-admin/login',
+        {'username': username, 'password': password},
+      );
+      final prefs = await SharedPreferences.getInstance();
+      await AuthTokenStorage.save(
+        accessToken: (response['accessToken'] ?? response['token'])?.toString(),
+        refreshToken: response['refreshToken']?.toString(),
+      );
+      await prefs.remove('token');
+      await prefs.remove('flutter.token');
+      await prefs.setBool('use_backend_api', true);
+      final user = UserModel.fromMap(
+        Map<String, dynamic>.from(response['user'] as Map),
+      );
+      await prefs.setString('username', user.username);
+      await prefs.setString('role', user.role);
+      final rawPermissions = (response['user'] as Map)['permissions'];
+      if (rawPermissions is List) {
+        await prefs.setString(
+          'permissions',
+          jsonEncode(rawPermissions.map((value) => value.toString()).toList()),
+        );
+      } else {
+        await prefs.remove('permissions');
+      }
+      return user;
+    } on BackendApiException {
+      return null;
+    }
+  }
+
   Future<List<UserModel>> getUsers() async {
     if (await _useBackendApi()) {
       final users = <UserModel>[];

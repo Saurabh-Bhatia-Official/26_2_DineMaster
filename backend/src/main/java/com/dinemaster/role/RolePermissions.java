@@ -21,13 +21,14 @@ public final class RolePermissions {
                     "order:update", "order:cancel", "order:void", "order:park", "order:reopen",
                     "discount:apply", "discount:approve", "kot:view", "kot:update_status", "kot:reprint",
                     "bill:generate", "bill:reprint", "payment:record", "payment:refund", "shift:open",
-                    "shift:close", "inventory:view", "inventory:receive", "inventory:adjust", "inventory:count",
+                    "shift:close", "shift:manage", "attendance:view", "feedback:view",
+                    "inventory:view", "inventory:receive", "inventory:adjust", "inventory:count",
                     "supplier:view", "supplier:manage", "expense:view", "expense:create", "expense:approve",
                     "offer:view", "offer:manage", "customer:view", "customer:manage", "dashboard:view",
                     "report:sales", "report:kitchen", "report:inventory", "report:finance", "report:export",
                     "notification:view", "notification:manage", "sync:view_status", "sync:resolve_conflict"));
             case "SUPER_ADMIN" -> permissions.addAll(Set.of(
-                    "tenant:view", "tenant:create", "tenant:suspend", "tenant:activate", "role:assign",
+                    "tenant:view", "tenant:create", "tenant:update", "tenant:suspend", "tenant:activate", "role:assign",
                     "licence:manage", "support:grant_access"));
             case "MANAGER" -> permissions.addAll(Set.of(
                     "branch:view", "settings:view", "settings:update", "backup:create", "user:view", "user:create",
@@ -37,7 +38,8 @@ public final class RolePermissions {
                     "recipe:view", "recipe:manage", "order:create", "order:view", "order:update", "order:cancel",
                     "order:void", "order:park", "order:reopen", "discount:apply", "discount:approve", "kot:view",
                     "kot:update_status", "kot:reprint", "bill:generate", "bill:reprint", "payment:record",
-                    "payment:refund", "shift:open", "shift:close", "inventory:view", "inventory:receive",
+                    "payment:refund", "shift:open", "shift:close", "shift:manage", "attendance:view",
+                    "feedback:view", "inventory:view", "inventory:receive",
                     "inventory:adjust", "inventory:count", "supplier:view", "supplier:manage", "expense:view",
                     "expense:create", "offer:view", "offer:manage", "customer:view", "customer:manage",
                     "dashboard:view", "report:sales", "report:kitchen", "report:inventory", "report:export",
@@ -52,15 +54,17 @@ public final class RolePermissions {
                     "branch:view",
                     "table:view", "table:update_status", "reservation:view", "reservation:create", "reservation:update", "menu:view",
                     "order:create", "order:view", "order:update", "order:cancel", "order:park", "order:reopen", "table:assign_waiter",
-                    "kot:view", "kot:update_status", "kot:reprint", "customer:view", "notification:view"));
+                    "kot:view", "kot:update_status", "kot:reprint", "customer:view", "notification:view",
+                    "shift:open", "shift:close"));
             case "CHEF" -> permissions.addAll(Set.of(
                     "menu:view", "menu:toggle_availability", "recipe:view", "order:view", "kot:view",
                     "kot:update_status", "kot:reprint", "inventory:view", "dashboard:view", "report:kitchen",
-                    "notification:view"));
+                    "notification:view", "shift:open", "shift:close"));
             case "INVENTORY_MANAGER" -> permissions.addAll(Set.of(
                     "branch:view", "menu:view", "menu:toggle_availability", "recipe:view", "inventory:view", "inventory:receive",
                     "inventory:adjust", "inventory:count", "supplier:view", "supplier:manage", "expense:view",
-                    "expense:create", "dashboard:view", "report:inventory", "report:export", "notification:view"));
+                    "expense:create", "dashboard:view", "report:inventory", "report:export", "notification:view",
+                    "shift:open", "shift:close"));
             default -> { }
         }
         if ("SUPER_ADMIN".equals(role)) {

@@ -191,6 +191,7 @@ class _OrdersHistoryScreenState extends State<OrdersHistoryScreen> {
         order['total_amount'] = bill['total'];
         order['branch_name'] = bill['branchName'];
         order['branch_code'] = bill['branchCode'];
+        order['feedbackUrl'] = bill['feedbackUrl'];
         order['table_number'] ??= bill['tableNumber'];
         order['customer_name'] ??= bill['customerName'];
         order['payment_method'] = bill['paymentMethod'] ?? order['payment_method'];
@@ -822,7 +823,7 @@ class _OrdersHistoryScreenState extends State<OrdersHistoryScreen> {
   // 80 mm receipt page from the number of item rows.
   PdfPageFormat _receiptPageFormat(int itemCount) => PdfPageFormat(
     80 * PdfPageFormat.mm,
-    360 + itemCount * 24,
+    460 + itemCount * 24,
     marginAll: 5 * PdfPageFormat.mm,
   );
 
@@ -907,6 +908,17 @@ class _OrdersHistoryScreenState extends State<OrdersHistoryScreen> {
               pw.Text('Payment: ${order['payment_method'] ?? order['payment_status'] ?? 'UNPAID'}'),
               pw.SizedBox(height: 12),
               pw.Center(child: pw.Text('Thank you. Please visit again!', textAlign: pw.TextAlign.center)),
+              if ((order['feedbackUrl']?.toString() ?? '').isNotEmpty) ...[
+                pw.SizedBox(height: 10),
+                pw.Center(child: pw.Text('Rate your visit', style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold))),
+                pw.SizedBox(height: 5),
+                pw.Center(child: pw.BarcodeWidget(
+                  barcode: pw.Barcode.qrCode(),
+                  data: order['feedbackUrl'].toString(),
+                  width: 72,
+                  height: 72,
+                )),
+              ],
           ];
         },
       ),

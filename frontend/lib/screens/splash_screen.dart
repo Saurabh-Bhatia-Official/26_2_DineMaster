@@ -48,16 +48,15 @@ class _SplashScreenState extends State<SplashScreen> {
 
   Future<void> _navigateNext() async {
     final prefs = await SharedPreferences.getInstance();
-    final rememberMe = prefs.getBool('remember_me') ?? false;
     final token = await AuthTokenStorage.readAccessToken();
     // Retire legacy SharedPreferences bearer values, including unsigned
     // base64 local session markers. They are not authentication credentials.
     await prefs.remove('token');
     await prefs.remove('flutter.token');
-    var hasToken = rememberMe && (token != null && token.isNotEmpty);
+    var hasToken = token != null && token.isNotEmpty;
     if (hasToken) {
       try {
-        // Cloud sessions are not offline grants. A remembered token may resume
+        // Cloud sessions are not offline grants. A stored token may resume
         // only after the cloud confirms it; signed offline grants are a later
         // security phase.
         await const BackendApiClient().getJson('/api/v1/auth/me');
@@ -68,7 +67,8 @@ class _SplashScreenState extends State<SplashScreen> {
 
     if (!mounted) return;
     if (hasToken) {
-      context.go('/branch_selection');
+      final role = (prefs.getString('role') ?? '').toUpperCase();
+      context.go(role == 'SUPER_ADMIN' ? '/super_admin' : '/branch_selection');
     } else {
       context.go('/');
     }

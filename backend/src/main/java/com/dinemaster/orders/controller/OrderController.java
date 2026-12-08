@@ -20,6 +20,7 @@ import com.dinemaster.orders.service.OrderService;
 import com.dinemaster.orders.service.CartService;
 import com.dinemaster.orders.service.OrderAuditService;
 import com.dinemaster.orders.service.WaiterService;
+import com.dinemaster.feedback.service.FeedbackService;
 import com.dinemaster.restaurant.entity.Restaurant;
 import com.dinemaster.security.BranchScopeService;
 import com.dinemaster.user.repository.UserBranchRepository;
@@ -43,14 +44,17 @@ public class OrderController {
     private final OrderAuditService audit;
     private final WaiterService waiterService;
     private final UserBranchRepository userBranches;
+    private final FeedbackService feedbackService;
 
     public OrderController(OrderService orderService, BranchScopeService branchScope, CartService carts,
-            OrderAuditService audit, WaiterService waiterService, UserBranchRepository userBranches) {
+            OrderAuditService audit, WaiterService waiterService, UserBranchRepository userBranches,
+            FeedbackService feedbackService) {
         this.orderService = orderService;
         this.branchScope = branchScope;
         this.carts = carts;
         this.audit = audit;
         this.waiterService = waiterService; this.userBranches = userBranches;
+        this.feedbackService = feedbackService;
     }
 
     @PostMapping
@@ -257,16 +261,22 @@ public class OrderController {
     @PreAuthorize("hasAuthority('bill:generate')")
     public ResponseEntity<java.util.Map<String, Object>> generateBill(
             @PathVariable Long id, Authentication authentication) {
-        branchScope.requireBranch(authentication, orderService.getOrderRestaurantId(id));
-        return ResponseEntity.ok(orderService.generateBill(id, branchScope.requireUser(authentication)));
+        Long branchId = orderService.getOrderRestaurantId(id);
+        branchScope.requireBranch(authentication, branchId);
+        java.util.Map<String, Object> bill = orderService.generateBill(id, branchScope.requireUser(authentication));
+        bill.put("feedbackUrl", feedbackService.urlForInvoice(((Number) bill.get("id")).longValue(), branchId));
+        return ResponseEntity.ok(bill);
     }
 
     @GetMapping("/{id}/bill")
     @PreAuthorize("hasAuthority('bill:reprint')")
     public ResponseEntity<java.util.Map<String, Object>> getBill(
             @PathVariable Long id, Authentication authentication) {
-        branchScope.requireBranch(authentication, orderService.getOrderRestaurantId(id));
-        return ResponseEntity.ok(orderService.getBill(id));
+        Long branchId = orderService.getOrderRestaurantId(id);
+        branchScope.requireBranch(authentication, branchId);
+        java.util.Map<String, Object> bill = orderService.getBill(id);
+        bill.put("feedbackUrl", feedbackService.urlForInvoice(((Number) bill.get("id")).longValue(), branchId));
+        return ResponseEntity.ok(bill);
     }
 
     @PostMapping("/{id}/payment")

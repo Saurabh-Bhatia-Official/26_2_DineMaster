@@ -1,5 +1,6 @@
 import '../widgets/app_feedback.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -25,9 +26,10 @@ class _LoginScreenState extends State<LoginScreen> {
   final _usernameController = TextEditingController();
   final _passwordController = TextEditingController();
   final _formKey = GlobalKey<FormState>();
+  final _api = const BackendApiClient();
   bool _obscurePassword = true;
-  bool _rememberMe = false;
   bool _isLoading = false;
+  bool _superAdminMode = false;
   String? _loginError;
 
   @override
@@ -73,18 +75,16 @@ class _LoginScreenState extends State<LoginScreen> {
       final prefs = await SharedPreferences.getInstance();
       // Cloud credentials establish the session. The API mode preference only
       // controls business-data routing after the branch Edge host is selected.
-      if (tenantCode.isEmpty) {
+      if (!_superAdminMode && tenantCode.isEmpty) {
         setState(() => _loginError = 'Enter your tenant code to sign in.');
         return;
       }
       // Authentication is always cloud-owned. After the Edge host is bound,
       // branch operations use SQLite and synchronize through the host outbox.
       await prefs.setBool('use_backend_api', true);
-      final user = await UserRepository().login(
-        tenantCode,
-        username,
-        password,
-      );
+      final user = _superAdminMode
+          ? await UserRepository().loginSuperAdmin(username, password)
+          : await UserRepository().login(tenantCode, username, password);
       if (!mounted) return;
       // The backend authenticates the account and returns its authoritative
       // role. The role dropdown is only used by the local database flow; it
@@ -102,8 +102,9 @@ class _LoginScreenState extends State<LoginScreen> {
         await _changeInitialPassword(password);
         return;
       }
-      await prefs.setBool('remember_me', _rememberMe);
-      if (mounted) context.go('/branch_selection');
+      if (mounted) {
+        context.go(_superAdminMode ? '/super_admin' : '/branch_selection');
+      }
       return;
 
     } on BackendApiException catch (error) {
@@ -119,6 +120,63 @@ class _LoginScreenState extends State<LoginScreen> {
         () => _loginError =
             'Unable to connect. Check your internet connection and try again.',
       );
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  Future<void> _requestSuperAdminMode() async {
+    if (_superAdminMode) {
+      setState(() {
+        _superAdminMode = false;
+        _loginError = null;
+      });
+      return;
+    }
+
+    setState(() => _loginError = null);
+    final credentials = await showDialog<List<String>>(
+      context: context,
+      builder: (_) => _SuperAdminPinDialog(
+        initialUsername: _usernameController.text.trim(),
+      ),
+    );
+    if (credentials == null || !mounted) return;
+    final username = credentials[0].trim();
+    final pin = credentials[1];
+
+    setState(() {
+      _isLoading = true;
+      _loginError = null;
+    });
+    try {
+      await _api.postJson('/api/v1/auth/super-admin/verify-pin', {
+        'username': username,
+        'pin': pin,
+      });
+      if (mounted) {
+        setState(() {
+          _usernameController.text = username;
+          _superAdminMode = true;
+        });
+      }
+    } on BackendApiException catch (error) {
+      if (!mounted) return;
+      if (error.code == 'PIN_NOT_CONFIGURED') {
+        setState(() {
+          _usernameController.text = username;
+          _superAdminMode = true;
+        });
+        _showMessage('PIN not set. Sign in with your password once, then set a PIN in Account.');
+      } else {
+        setState(() => _loginError = error.code == 'PIN_LOCKED'
+            ? 'PIN locked for 15 minutes. Try again later.'
+            : 'PIN is incorrect. Check it and try again.');
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() => _loginError = 'Unable to verify PIN. Check your connection and try again.');
+      }
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
@@ -366,19 +424,42 @@ class _LoginScreenState extends State<LoginScreen> {
               'Sign in to continue to your workspace.',
               style: TextStyle(color: _muted, fontSize: 14),
             ),
-            const SizedBox(height: 30),
-            _label('Tenant code'),
-            TextFormField(
-              controller: _tenantCodeController,
-              textCapitalization: TextCapitalization.characters,
-              textInputAction: TextInputAction.next,
-              validator: (_) => null,
-              decoration: _decoration(
-                'e.g. SPICEROUTE',
-                Icons.apartment_rounded,
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton.icon(
+                onPressed: _isLoading
+                    ? null
+                    : _requestSuperAdminMode,
+                icon: Icon(
+                  _superAdminMode ? Icons.storefront_outlined : Icons.admin_panel_settings_outlined,
+                  size: 17,
+                ),
+                label: Text(_superAdminMode ? 'Restaurant login' : 'Super Admin login'),
+                style: TextButton.styleFrom(foregroundColor: _orange),
               ),
             ),
-            const SizedBox(height: 18),
+            const SizedBox(height: 30),
+            Visibility(
+              visible: !_superAdminMode,
+              maintainState: true,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _label('Tenant code'),
+                  TextFormField(
+                    controller: _tenantCodeController,
+                    textCapitalization: TextCapitalization.characters,
+                    textInputAction: TextInputAction.next,
+                    validator: (_) => null,
+                    decoration: _decoration(
+                      'e.g. SPICEROUTE',
+                      Icons.apartment_rounded,
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                ],
+              ),
+            ),
             _label('Email or username'),
             TextFormField(
               controller: _usernameController,
@@ -435,49 +516,14 @@ class _LoginScreenState extends State<LoginScreen> {
                   ),
             ),
             const SizedBox(height: 10),
-            Wrap(
-              spacing: 8,
-              runSpacing: 4,
-              crossAxisAlignment: WrapCrossAlignment.center,
+            const Row(
+              mainAxisSize: MainAxisSize.min,
               children: [
-                GestureDetector(
-                  onTap: () => setState(() => _rememberMe = !_rememberMe),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      SizedBox(
-                        width: 24,
-                        height: 24,
-                        child: Checkbox(
-                          value: _rememberMe,
-                          activeColor: _orange,
-                          onChanged: (value) =>
-                              setState(() => _rememberMe = value ?? false),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(5),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      const Text(
-                        'Remember me',
-                        style: TextStyle(color: _muted, fontSize: 13),
-                      ),
-                    ],
-                  ),
-                ),
-                TextButton(
-                  onPressed: () => _showMessage(
-                    'Please contact your restaurant administrator to reset your password.',
-                  ),
-                  style: TextButton.styleFrom(
-                    foregroundColor: _orange,
-                    padding: const EdgeInsets.symmetric(horizontal: 4),
-                  ),
-                  child: const Text(
-                    'Forgot password?',
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-                  ),
+                Icon(Icons.lock_outline, size: 16, color: _muted),
+                SizedBox(width: 6),
+                Text(
+                  'Stay signed in until you log out',
+                  style: TextStyle(color: _muted, fontSize: 12),
                 ),
               ],
             ),
@@ -542,28 +588,6 @@ class _LoginScreenState extends State<LoginScreen> {
                         ),
                       ),
               ),
-            ),
-            const SizedBox(height: 20),
-            Wrap(
-              alignment: WrapAlignment.center,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                const Text(
-                  "New to DineMaster? ",
-                  style: TextStyle(color: _muted, fontSize: 13),
-                ),
-                TextButton(
-                  onPressed: _isLoading ? null : _showRegisterDialog,
-                  style: TextButton.styleFrom(
-                    foregroundColor: _orange,
-                    padding: const EdgeInsets.symmetric(horizontal: 4),
-                  ),
-                  child: const Text(
-                    'Register',
-                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
-                  ),
-                ),
-              ],
             ),
             const SizedBox(height: 10),
             const Text(
@@ -903,4 +927,81 @@ class _InitialPasswordDialogState extends State<_InitialPasswordDialog> {
       ],
     );
   }
+}
+
+class _SuperAdminPinDialog extends StatefulWidget {
+  final String initialUsername;
+
+  const _SuperAdminPinDialog({required this.initialUsername});
+
+  @override
+  State<_SuperAdminPinDialog> createState() => _SuperAdminPinDialogState();
+}
+
+class _SuperAdminPinDialogState extends State<_SuperAdminPinDialog> {
+  final _formKey = GlobalKey<FormState>();
+  late final _usernameController = TextEditingController(
+    text: widget.initialUsername,
+  );
+  final _pinController = TextEditingController();
+
+  @override
+  void dispose() {
+    _usernameController.dispose();
+    _pinController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Unlock Super Admin login'),
+    content: Form(
+      key: _formKey,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextFormField(
+            controller: _usernameController,
+            autofocus: true,
+            textInputAction: TextInputAction.next,
+            decoration: const InputDecoration(labelText: 'Super Admin username'),
+            validator: (value) => value == null || value.trim().isEmpty
+                ? 'Enter your username'
+                : null,
+          ),
+          const SizedBox(height: 12),
+          TextFormField(
+            controller: _pinController,
+            obscureText: true,
+            keyboardType: TextInputType.number,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+            maxLength: 6,
+            decoration: const InputDecoration(
+              labelText: '6-digit security PIN',
+              counterText: '',
+            ),
+            validator: (value) => value == null || !RegExp(r'^\d{6}$').hasMatch(value)
+                ? 'Enter all 6 digits'
+                : null,
+            onFieldSubmitted: (_) {
+              if (_formKey.currentState!.validate()) {
+                Navigator.pop(context, [_usernameController.text.trim(), _pinController.text]);
+              }
+            },
+          ),
+        ],
+      ),
+    ),
+    actions: [
+      TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+      FilledButton(
+        onPressed: () {
+          if (_formKey.currentState!.validate()) {
+            Navigator.pop(context, [_usernameController.text.trim(), _pinController.text]);
+          }
+        },
+        child: const Text('Continue'),
+      ),
+    ],
+  );
 }

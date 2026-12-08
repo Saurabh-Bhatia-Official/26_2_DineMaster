@@ -111,6 +111,8 @@ class BackendApiClient {
     var response = await _send('GET', path, null, token, extraHeaders: headers);
     if (response.statusCode == 401 &&
         !path.endsWith('/auth/login') &&
+        !path.endsWith('/auth/super-admin/login') &&
+        !path.endsWith('/auth/super-admin/verify-pin') &&
         !path.endsWith('/auth/refresh')) {
       final refreshToken = await AuthTokenStorage.readRefreshToken();
       if (refreshToken != null && await _refreshOnce(refreshToken)) {
@@ -218,6 +220,8 @@ class BackendApiClient {
     );
     if (response.statusCode == 401 &&
         !path.endsWith('/auth/login') &&
+        !path.endsWith('/auth/super-admin/login') &&
+        !path.endsWith('/auth/super-admin/verify-pin') &&
         !path.endsWith('/auth/refresh')) {
       final refreshToken = await AuthTokenStorage.readRefreshToken();
       if (refreshToken != null && await _refreshOnce(refreshToken)) {

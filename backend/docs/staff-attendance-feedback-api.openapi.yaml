@@ -1,0 +1,293 @@
+openapi: 3.1.0
+info:
+  title: DineMaster Staff Attendance and Customer Feedback API
+  version: 1.0.0
+  description: >-
+    Online API contract for branch shift scheduling, staff attendance, overtime
+    reporting, and one-time customer feedback linked to an issued invoice.
+servers:
+  - url: https://{host}
+    variables:
+      host:
+        default: api.example.com
+security:
+  - bearerAuth: []
+paths:
+  /api/v1/orders/{orderId}/bill:
+    parameters:
+      - in: path
+        name: orderId
+        required: true
+        schema: { type: integer, format: int64 }
+    post:
+      summary: Generate or return an invoice and its feedback QR URL
+      responses:
+        '200':
+          description: Invoice details, including a feedbackUrl valid for 180 days
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: { type: integer, format: int64 }
+                  invoiceNo: { type: string }
+                  feedbackUrl: { type: string, format: uri }
+    get:
+      summary: Read an invoice and its feedback QR URL
+      responses:
+        '200':
+          description: Invoice details, including a feedbackUrl valid for 180 days
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: { type: integer, format: int64 }
+                  invoiceNo: { type: string }
+                  feedbackUrl: { type: string, format: uri }
+  /api/v1/branches/{branchId}/shifts:
+    parameters:
+      - $ref: '#/components/parameters/BranchId'
+    get:
+      summary: List scheduled shifts for a branch and date range
+      parameters:
+        - in: query
+          name: from
+          required: true
+          schema: { type: string, format: date-time }
+        - in: query
+          name: to
+          required: true
+          schema: { type: string, format: date-time }
+      responses:
+        '200':
+          description: Shifts in the requested interval
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Shift' }
+    post:
+      summary: Schedule a staff shift
+      description: Requires shift:manage and branch access.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ShiftRequest' }
+      responses:
+        '201':
+          description: Shift scheduled
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Shift' }
+        '409': { description: Staff member already has an overlapping shift }
+  /api/v1/shifts/{shiftId}:
+    parameters:
+      - in: path
+        name: shiftId
+        required: true
+        schema: { type: integer, format: int64 }
+    put:
+      summary: Update a scheduled shift
+      description: Requires shift:manage; shifts with attendance cannot be changed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ShiftRequest' }
+      responses:
+        '200':
+          description: Updated shift
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Shift' }
+        '409': { description: Shift has attendance or overlaps another shift }
+    delete:
+      summary: Cancel a scheduled shift
+      description: Requires shift:manage; checked-in shifts cannot be cancelled.
+      responses:
+        '204': { description: Shift cancelled }
+        '409': { description: Shift already has attendance }
+  /api/v1/branches/{branchId}/attendance/check-in:
+    parameters:
+      - $ref: '#/components/parameters/BranchId'
+    post:
+      summary: Check in the authenticated staff member
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                shiftId: { type: integer, format: int64, nullable: true }
+      responses:
+        '201':
+          description: Attendance opened
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Attendance' }
+        '409': { description: Staff member already has an open attendance record }
+  /api/v1/branches/{branchId}/attendance/me:
+    parameters:
+      - $ref: '#/components/parameters/BranchId'
+    get:
+      summary: Get the authenticated staff member's open attendance and nearby shifts
+      responses:
+        '200': { description: Self attendance and applicable shift options }
+  /api/v1/branches/{branchId}/attendance/check-out:
+    parameters:
+      - $ref: '#/components/parameters/BranchId'
+    post:
+      summary: Check out the authenticated staff member
+      responses:
+        '200':
+          description: Attendance closed with overtime minutes calculated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Attendance' }
+        '409': { description: No open attendance record }
+  /api/v1/branches/{branchId}/attendance:
+    parameters:
+      - $ref: '#/components/parameters/BranchId'
+    get:
+      summary: Attendance and overtime report
+      description: Requires attendance:view and branch access.
+      parameters:
+        - in: query
+          name: from
+          required: true
+          schema: { type: string, format: date-time }
+        - in: query
+          name: to
+          required: true
+          schema: { type: string, format: date-time }
+      responses:
+        '200':
+          description: Attendance rows with planned shift and overtime data
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Attendance' }
+  /guest/feedback:
+    get:
+      security: []
+      summary: Resolve invoice feedback QR token
+      parameters:
+        - in: query
+          name: t
+          required: true
+          schema: { type: string, minLength: 24, maxLength: 128 }
+      responses:
+        '200':
+          description: Minimal invoice and branch context, without customer PII
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FeedbackContext' }
+        '410': { description: Token expired or already submitted }
+    post:
+      security: []
+      summary: Submit one customer review for an invoice
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, rating]
+              properties:
+                token: { type: string, minLength: 24, maxLength: 128 }
+                rating: { type: integer, minimum: 1, maximum: 5 }
+                comment: { type: string, maxLength: 1000, nullable: true }
+      responses:
+        '201': { description: Feedback recorded }
+        '409': { description: Feedback already submitted for this invoice }
+        '410': { description: Feedback token expired or invalid }
+  /api/v1/branches/{branchId}/feedback:
+    parameters:
+      - $ref: '#/components/parameters/BranchId'
+    get:
+      summary: List branch feedback
+      description: Requires feedback:view and branch access.
+      parameters:
+        - in: query
+          name: from
+          required: false
+          schema: { type: string, format: date-time }
+        - in: query
+          name: to
+          required: false
+          schema: { type: string, format: date-time }
+      responses:
+        '200':
+          description: Feedback records with invoice references
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Feedback' }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    BranchId:
+      in: path
+      name: branchId
+      required: true
+      schema: { type: integer, format: int64 }
+  schemas:
+    ShiftRequest:
+      type: object
+      required: [staffId, startsAt, endsAt]
+      properties:
+        staffId: { type: integer, format: int64 }
+        startsAt: { type: string, format: date-time }
+        endsAt: { type: string, format: date-time }
+        breakMinutes: { type: integer, minimum: 0, maximum: 720, default: 0 }
+        notes: { type: string, maxLength: 500, nullable: true }
+    Shift:
+      allOf:
+        - $ref: '#/components/schemas/ShiftRequest'
+        - type: object
+          required: [id, branchId, staffName, status]
+          properties:
+            id: { type: integer, format: int64 }
+            branchId: { type: integer, format: int64 }
+            staffName: { type: string }
+            status: { type: string, enum: [SCHEDULED, CANCELLED] }
+    Attendance:
+      type: object
+      properties:
+        id: { type: integer, format: int64 }
+        staffId: { type: integer, format: int64 }
+        staffName: { type: string }
+        shiftId: { type: integer, format: int64, nullable: true }
+        scheduledEnd: { type: string, format: date-time, nullable: true }
+        checkedInAt: { type: string, format: date-time }
+        checkedOutAt: { type: string, format: date-time, nullable: true }
+        overtimeMinutes: { type: integer, minimum: 0 }
+    FeedbackContext:
+      type: object
+      properties:
+        branchName: { type: string }
+        invoiceNumber: { type: string }
+        submitted: { type: boolean }
+        expiresAt: { type: string, format: date-time }
+    Feedback:
+      type: object
+      properties:
+        id: { type: integer, format: int64 }
+        invoiceNumber: { type: string }
+        rating: { type: integer, minimum: 1, maximum: 5 }
+        comment: { type: string, nullable: true }
+        submittedAt: { type: string, format: date-time }

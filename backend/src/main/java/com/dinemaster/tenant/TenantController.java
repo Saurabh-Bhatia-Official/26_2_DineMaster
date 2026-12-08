@@ -2,6 +2,7 @@ package com.dinemaster.tenant;
 
 import com.dinemaster.auth.service.AuthAuditService;
 import com.dinemaster.tenant.dto.TenantCreateRequest;
+import com.dinemaster.tenant.dto.TenantUpdateRequest;
 import com.dinemaster.user.entity.User;
 import com.dinemaster.user.repository.UserBranchRepository;
 import com.dinemaster.user.repository.UserRepository;
@@ -20,6 +21,7 @@ import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.transaction.annotation.Transactional;
@@ -58,6 +60,33 @@ public class TenantController {
     @PreAuthorize("hasRole('SUPER_ADMIN') and hasAuthority('tenant:view')")
     public java.util.List<Tenant> list() {
         return tenants.findAll();
+    }
+
+    @GetMapping("/{tenantId}")
+    @PreAuthorize("hasRole('SUPER_ADMIN') and hasAuthority('tenant:view')")
+    public ResponseEntity<?> detail(@PathVariable Long tenantId) {
+        Tenant tenant = tenants.findById(tenantId).orElse(null);
+        if (tenant == null) return ResponseEntity.notFound().build();
+        return ResponseEntity.ok(Map.of(
+                "tenant", tenant,
+                "userCount", users.countByTenantId(tenantId),
+                "activeUserCount", users.countActiveByTenantId(tenantId),
+                "branchCount", jdbc.queryForObject(
+                        "select count(*) from restaurants where tenant_id = ? and deleted_at is null",
+                        Long.class, tenantId)));
+    }
+
+    @PutMapping("/{tenantId}")
+    @Transactional
+    @PreAuthorize("hasRole('SUPER_ADMIN') and hasAuthority('tenant:update')")
+    public ResponseEntity<?> update(@PathVariable Long tenantId,
+            @Valid @RequestBody TenantUpdateRequest request, Authentication authentication) {
+        Tenant tenant = tenants.findById(tenantId).orElse(null);
+        if (tenant == null) return ResponseEntity.notFound().build();
+        tenant.setName(request.name().trim());
+        Tenant saved = tenants.save(tenant);
+        audit.record(null, authentication.getName(), "TENANT_UPDATED", true);
+        return ResponseEntity.ok(saved);
     }
 
     @PostMapping

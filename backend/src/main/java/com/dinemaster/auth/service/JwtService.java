@@ -86,6 +86,36 @@ public class JwtService {
 
     public long getAccessLifetimeSeconds() { return expirationMs / 1000; }
 
+    /** Issues a purpose-bound bearer token for one invoice feedback form. */
+    public String createInvoiceFeedbackToken(long invoiceId, long branchId) {
+        Date now = new Date();
+        var builder = Jwts.builder()
+                .subject("invoice-feedback")
+                .claim("typ", "invoice_feedback")
+                .claim("invoiceId", invoiceId)
+                .claim("branchId", branchId)
+                .issuedAt(now)
+                .expiration(new Date(now.getTime() + java.time.Duration.ofDays(180).toMillis()));
+        if (privateKey == null) return builder.signWith(key(), Jwts.SIG.HS256).compact();
+        return builder.header().keyId(RSA_KEY_ID).and().signWith(privateKey, Jwts.SIG.RS256).compact();
+    }
+
+    public InvoiceFeedbackScope invoiceFeedbackScope(String token) {
+        Claims payload = claims(token);
+        if (!"invoice_feedback".equals(payload.get("typ", String.class))
+                || !"invoice-feedback".equals(payload.getSubject())) {
+            throw new IllegalArgumentException("Feedback token has the wrong purpose");
+        }
+        Number invoiceId = payload.get("invoiceId", Number.class);
+        Number branchId = payload.get("branchId", Number.class);
+        if (invoiceId == null || branchId == null || invoiceId.longValue() <= 0 || branchId.longValue() <= 0) {
+            throw new IllegalArgumentException("Feedback token scope is invalid");
+        }
+        return new InvoiceFeedbackScope(invoiceId.longValue(), branchId.longValue(), payload.getExpiration().toInstant());
+    }
+
+    public record InvoiceFeedbackScope(long invoiceId, long branchId, java.time.Instant expiresAt) { }
+
     public Map<String, Object> jwks() {
         if (!(publicKey instanceof RSAPublicKey rsaKey)) {
             throw new IllegalStateException("JWKS is available only when RSA JWT keys are configured");

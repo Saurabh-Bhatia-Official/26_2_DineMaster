@@ -5,6 +5,7 @@ import com.dinemaster.auth.dto.LoginRequest;
 import com.dinemaster.auth.dto.SuperAdminLoginRequest;
 import com.dinemaster.auth.dto.PasswordChangeRequest;
 import com.dinemaster.auth.dto.PinSetupRequest;
+import com.dinemaster.auth.dto.SuperAdminPinVerifyRequest;
 import com.dinemaster.auth.dto.RefreshRequest;
 import com.dinemaster.auth.dto.DeviceActivationRequest;
 import com.dinemaster.auth.dto.ActivationCodeCreateRequest;
@@ -156,6 +157,23 @@ public class AuthController {
             return ResponseEntity.status(failure.getStatus()).body(Map.of(
                     "error", failure.getMessage(),
                     "code", failure.getStatus() == 423 ? "ACCOUNT_LOCKED" : "INVALID_CREDENTIALS"));
+        }
+    }
+
+    @PostMapping("/super-admin/verify-pin")
+    public ResponseEntity<?> verifySuperAdminPin(@Valid @RequestBody SuperAdminPinVerifyRequest request,
+            HttpServletRequest servletRequest) {
+        if (!loginRateLimiter.allow(servletRequest.getRemoteAddr())) {
+            return ResponseEntity.status(429).body(Map.of("error", "Too many verification attempts", "code", "RATE_LIMITED"));
+        }
+        try {
+            authService.verifySuperAdminPin(request.username(), request.pin());
+            return ResponseEntity.noContent().build();
+        } catch (AuthService.AuthFailure failure) {
+            return ResponseEntity.status(failure.getStatus()).body(Map.of(
+                    "error", "PIN verification failed",
+                    "code", failure.getStatus() == 423 ? "PIN_LOCKED"
+                            : failure.getStatus() == 409 ? "PIN_NOT_CONFIGURED" : "INVALID_PIN"));
         }
     }
 

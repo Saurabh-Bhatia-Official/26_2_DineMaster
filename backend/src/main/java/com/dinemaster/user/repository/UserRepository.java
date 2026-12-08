@@ -31,6 +31,11 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
     List<User> findAllByTenantId(Long tenantId);
 
+    long countByTenantId(Long tenantId);
+
+    @Query(value = "select count(*) from users where tenant_id = :tenantId and is_active = true", nativeQuery = true)
+    long countActiveByTenantId(@Param("tenantId") Long tenantId);
+
     @Query(value = """
             select u.* from users u
             where u.tenant_id = :tenantId

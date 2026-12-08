@@ -115,6 +115,42 @@ class _DashboardScreenState extends State<DashboardScreen> {
     }
   }
 
+  Future<void> _syncNow() async {
+    if (kIsWeb) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Sync runs on the registered branch host. Open the Windows desktop app on that host to sync this branch.',
+            ),
+          ),
+        );
+      return;
+    }
+    await SyncEngine.instance.syncOnce();
+    if (!mounted) return;
+
+    final message = switch (SyncEngine.instance.status.value) {
+      M28SyncStatus.disabled =>
+        'Sync is not enabled. Register this device as the branch Edge host first.',
+      M28SyncStatus.notRegistered =>
+        'This device is not registered for branch sync yet.',
+      M28SyncStatus.offline =>
+        'You are offline. Changes remain saved locally and queued for sync.',
+      M28SyncStatus.syncing => 'Sync is still in progress.',
+      M28SyncStatus.authRequired =>
+        'Sync authorization is required. Re-register this branch host.',
+      M28SyncStatus.error =>
+        'Sync failed: ${SyncEngine.instance.lastError.value ?? 'please try again.'}',
+      M28SyncStatus.idle =>
+        'Sync cycle finished. Pending orders, order items and KOTs were sent; menu updates were checked.',
+    };
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
   Future<void> _refreshUnreadNotificationCount() async {
     if (_loadingNotificationCount) return;
     _loadingNotificationCount = true;
@@ -373,6 +409,22 @@ class _DashboardScreenState extends State<DashboardScreen> {
       'permissions': <String>['user:view'],
     },
     {
+      'icon': Icons.access_time_outlined,
+      'selectedIcon': Icons.access_time_filled,
+      'label': 'Staff Attendance',
+      'route': '/dashboard/staff_attendance',
+      'category': 'Admin',
+      'permissions': <String>['shift:open', 'shift:manage', 'attendance:view'],
+    },
+    {
+      'icon': Icons.rate_review_outlined,
+      'selectedIcon': Icons.rate_review,
+      'label': 'Customer Feedback',
+      'route': '/dashboard/feedback',
+      'category': 'Management',
+      'permissions': <String>['feedback:view'],
+    },
+    {
       'icon': Icons.restaurant_outlined,
       'selectedIcon': Icons.restaurant,
       'label': 'Restaurants',
@@ -604,9 +656,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     ValueListenableBuilder<M28SyncStatus>(
                       valueListenable: SyncEngine.instance.status,
                       builder: (context, status, _) {
-                        if (status == M28SyncStatus.disabled) {
-                          return const SizedBox.shrink();
-                        }
                         final (icon, color, label) = switch (status) {
                           M28SyncStatus.notRegistered => (
                             Icons.devices_other_outlined,
@@ -646,10 +695,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           ),
                         };
                         return Tooltip(
-                          message: label,
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 8),
-                            child: Icon(icon, color: color, size: 20),
+                          message: '$label. Tap to sync now.',
+                          child: IconButton(
+                            onPressed: status == M28SyncStatus.syncing
+                                ? null
+                                : _syncNow,
+                            icon: Icon(icon, color: color, size: 20),
+                            splashRadius: 20,
                           ),
                         );
                       },

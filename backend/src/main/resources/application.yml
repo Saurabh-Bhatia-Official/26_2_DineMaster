@@ -12,6 +12,7 @@ dinemaster:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:https://26-2-dine-master.vercel.app,https://26-2-dine-master.vercel.app/}
   guest:
     menu-base-url: ${GUEST_MENU_BASE_URL:https://26-2-dine-master.vercel.app/guest-menu}
+    feedback-base-url: ${GUEST_FEEDBACK_BASE_URL:https://26-2-dine-master.vercel.app/guest-feedback}
     allowed-origin: ${GUEST_ALLOWED_ORIGIN:https://26-2-dine-master.vercel.app}
 
 spring:
