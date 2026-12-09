@@ -13,6 +13,7 @@ import '../models/product_model.dart';
 import '../widgets/food_attributes_badge.dart';
 import '../services/dashboard_activity.dart';
 import '../widgets/app_loaders.dart';
+import '../widgets/responsive_dialog.dart';
 import 'recipe_management_screen.dart';
 
 class ProductsManagementScreen extends StatefulWidget {
@@ -254,8 +255,12 @@ class _ProductsManagementScreenState extends State<ProductsManagementScreen> {
           child: Dialog(
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
             child: Container(
-              width: 720,
-              height: 640,
+              width: responsiveDialogContentWidth(context, 720),
+              height: responsiveDialogContentHeight(
+                context,
+                640,
+                reservedForChrome: 0,
+              ),
               padding: const EdgeInsets.all(20),
               child: Column(
                 children: [
@@ -1132,8 +1137,8 @@ class _ProductsManagementScreenState extends State<ProductsManagementScreen> {
           return AlertDialog(
             title: const Text('Manage Stock Ingredients'),
             content: SizedBox(
-              width: 450,
-              height: 400,
+              width: responsiveDialogContentWidth(context, 450),
+              height: responsiveDialogContentHeight(context, 400),
               child: Column(
                 children: [
                   Row(
@@ -1217,7 +1222,7 @@ class _ProductsManagementScreenState extends State<ProductsManagementScreen> {
         builder: (context, setCatState) => AlertDialog(
           title: const Text('Manage Categories'),
           content: SizedBox(
-            width: 400,
+            width: responsiveDialogContentWidth(context, 400),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -1427,8 +1432,8 @@ class _ProductsManagementScreenState extends State<ProductsManagementScreen> {
           builder: (dialogContext, setDialogState) => AlertDialog(
             title: const Text('Branch product availability'),
             content: SizedBox(
-              width: 480,
-              height: 420,
+              width: responsiveDialogContentWidth(context, 480),
+              height: responsiveDialogContentHeight(context, 420),
               child: ListView.builder(
                 itemCount: rows.length,
                 itemBuilder: (context, index) {

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:dine_master/core/theme/app_colors.dart';
 import '../../../core/database/database_helper.dart';
 import '../../../widgets/app_loaders.dart';
+import '../../../widgets/responsive_dialog.dart';
 
 class TableConfigurationDialog extends StatefulWidget {
   const TableConfigurationDialog({super.key});
@@ -65,6 +66,7 @@ class _TableConfigurationDialogState extends State<TableConfigurationDialog> wit
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
+        scrollable: true,
         title: Text('Add $title'),
         content: TextField(
           controller: ctrl,
@@ -108,24 +110,41 @@ class _TableConfigurationDialogState extends State<TableConfigurationDialog> wit
 
   @override
   Widget build(BuildContext context) {
+    final width = responsiveDialogContentWidth(context, 500);
+    final height = responsiveDialogContentHeight(
+      context,
+      600,
+      reservedForChrome: 0,
+    );
     return Dialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       child: Container(
-        width: 500,
-        height: 600,
+        width: width,
+        height: height,
         padding: const EdgeInsets.all(16),
         child: Column(
           children: [
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                const Text('Table Configuration', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+                const Expanded(
+                  child: Text(
+                    'Table Configuration',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
                 IconButton(icon: const Icon(Icons.close), onPressed: () => Navigator.pop(context)),
               ],
             ),
             const SizedBox(height: 16),
             TabBar(
               controller: _tabController,
+              isScrollable: width < 440,
               labelColor: AppColors.primary,
               unselectedLabelColor: Colors.grey,
               tabs: const [

@@ -11,6 +11,7 @@ import '../services/backend_api_client.dart';
 import '../services/sync_service.dart';
 import '../services/dashboard_activity.dart';
 import '../widgets/app_loaders.dart';
+import '../widgets/responsive_dialog.dart';
 
 class RestaurantsScreen extends StatefulWidget {
   const RestaurantsScreen({super.key});
@@ -296,7 +297,7 @@ class _RestaurantsScreenState extends State<RestaurantsScreen> {
         builder: (context, setDialogState) => AlertDialog(
           title: Text('${branch['name']} opening hours'),
           content: SizedBox(
-            width: 520,
+            width: responsiveDialogContentWidth(context, 520),
             child: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,

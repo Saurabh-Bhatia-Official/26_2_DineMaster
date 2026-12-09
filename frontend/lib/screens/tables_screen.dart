@@ -20,6 +20,7 @@ import '../services/sync_service.dart';
 import '../services/dashboard_activity.dart';
 import '../widgets/app_loaders.dart';
 import '../widgets/searchable_dropdown.dart';
+import '../widgets/responsive_dialog.dart';
 
 class _TableStatusSummary {
   const _TableStatusSummary(
@@ -923,7 +924,7 @@ class _TablesScreenState extends State<TablesScreen> {
               ],
             ),
             content: SizedBox(
-              width: 520,
+              width: responsiveDialogContentWidth(context, 520),
               child: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -2090,7 +2091,7 @@ class _TablesScreenState extends State<TablesScreen> {
           ],
         ),
         content: SizedBox(
-          width: 500,
+          width: responsiveDialogContentWidth(context, 500),
           child: bookings.isEmpty
               ? const Padding(
                   padding: EdgeInsets.symmetric(vertical: 24),
@@ -2499,8 +2500,8 @@ class _TablesScreenState extends State<TablesScreen> {
         builder: (context, setDialogState) => AlertDialog(
           title: const Text('Manage Floors'),
           content: SizedBox(
-            width: 480,
-            height: 380,
+            width: responsiveDialogContentWidth(context, 480),
+            height: responsiveDialogContentHeight(context, 380),
             child: Column(
               children: [
                 Row(

@@ -8,6 +8,7 @@ import '../repositories/user_repository.dart';
 import '../services/auth_token_storage.dart';
 import '../services/backend_api_client.dart';
 import '../widgets/app_loaders.dart';
+import '../widgets/responsive_dialog.dart';
 
 const _orange = Color(0xFFE56A2F);
 const _ink = Color(0xFF202326);
@@ -656,7 +657,7 @@ class _LoginScreenState extends State<LoginScreen> {
               style: TextStyle(color: _ink, fontWeight: FontWeight.w700),
             ),
             content: SizedBox(
-              width: 420,
+              width: responsiveDialogContentWidth(context, 420),
               child: SingleChildScrollView(
                 child: Form(
                   key: formKey,

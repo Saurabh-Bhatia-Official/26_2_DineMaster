@@ -13,6 +13,7 @@ import '../main.dart';
 import '../repositories/settings_repository.dart';
 import '../services/sync_service.dart';
 import 'admin/components/table_configuration_dialog.dart';
+import '../widgets/responsive_dialog.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
@@ -360,7 +361,7 @@ class SettingsScreen extends StatelessWidget {
                 ],
               ),
               content: SizedBox(
-                width: 400,
+                width: responsiveDialogContentWidth(context, 400),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -560,7 +561,7 @@ class SettingsScreen extends StatelessWidget {
                 ],
               ),
               content: SizedBox(
-                width: 500,
+                width: responsiveDialogContentWidth(context, 500),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,

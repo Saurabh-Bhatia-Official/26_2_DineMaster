@@ -47,12 +47,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
     super.initState();
     _loadRestaurants();
     _loadUserAccess();
-    _notificationRefreshTimer = Timer.periodic(
-      const Duration(seconds: 30),
-      (_) {
-        if (_notificationsEnabled) _refreshUnreadNotificationCount();
-      },
-    );
+    _notificationRefreshTimer = Timer.periodic(const Duration(seconds: 30), (
+      _,
+    ) {
+      if (_notificationsEnabled) _refreshUnreadNotificationCount();
+    });
   }
 
   @override
@@ -216,6 +215,20 @@ class _DashboardScreenState extends State<DashboardScreen> {
   bool _canOpen(Map<String, dynamic> item) {
     final required = item['permissions'] as List<String>;
     return required.any(_permissions.contains);
+  }
+
+  void _selectRestaurant(int? value) {
+    setState(() {
+      _selectedRestaurantId = value;
+
+      if (!kIsWeb) {
+        DatabaseHelper.currentRestaurantId = value;
+      }
+
+      if (value != null) {
+        ApiMode.setCurrentRestaurantId(value);
+      }
+    });
   }
 
   Future<void> _loadRestaurants() async {
@@ -514,7 +527,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final isDesktop = MediaQuery.of(context).size.width >= 1024;
+    final width = MediaQuery.sizeOf(context).width;
+    final isDesktop = width >= 1024;
+    final isCompact = width < 600;
     final String location = GoRouterState.of(context).uri.path;
     if (DashboardActivity.activeRoute != location) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -573,6 +588,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           ),
                         )
                       : null,
+                  leadingWidth: isDesktop ? null : 52,
+                  titleSpacing: isCompact ? 0 : 16,
                   title: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -654,7 +671,38 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         );
                       },
                     ),
-                    if (_restaurants.isNotEmpty)
+                    if (_restaurants.isNotEmpty && isCompact)
+                      PopupMenuButton<int>(
+                        tooltip: 'Select restaurant',
+                        icon: const Icon(
+                          Icons.storefront_outlined,
+                          color: AppColors.orange,
+                        ),
+                        onSelected: _selectRestaurant,
+                        itemBuilder: (context) =>
+                            _restaurants.map((restaurant) {
+                              final id = (restaurant['id'] as num).toInt();
+                              return PopupMenuItem<int>(
+                                value: id,
+                                child: Row(
+                                  children: [
+                                    if (id == _selectedRestaurantId)
+                                      const Icon(Icons.check, size: 18)
+                                    else
+                                      const SizedBox(width: 18),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        restaurant['name']?.toString() ?? '',
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              );
+                            }).toList(),
+                      )
+                    else if (_restaurants.isNotEmpty)
                       Container(
                         margin: const EdgeInsets.symmetric(vertical: 15),
                         padding: const EdgeInsets.only(left: 10, right: 4),
@@ -697,20 +745,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                     ),
                                   );
                                 }).toList(),
-                                onChanged: (value) {
-                                  setState(() {
-                                    _selectedRestaurantId = value;
-
-                                    if (!kIsWeb) {
-                                      DatabaseHelper.currentRestaurantId =
-                                          value;
-                                    }
-
-                                    if (value != null) {
-                                      ApiMode.setCurrentRestaurantId(value);
-                                    }
-                                  });
-                                },
+                                onChanged: _selectRestaurant,
                               ),
                             ),
                           ],
@@ -730,20 +765,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         ),
                         onPressed: _openNotifications,
                       ),
-                    if (!isDesktop)
-                      IconButton(
-                        icon: const Icon(Icons.logout, size: 20),
-                        padding: const EdgeInsets.all(8),
-                        constraints: const BoxConstraints(),
-                        tooltip: 'Logout',
-                        onPressed: () async {
-                          await UserRepository().logout();
-
-                          if (context.mounted) {
-                            context.go('/');
-                          }
-                        },
-                      ),
                     const SizedBox(width: 6),
                   ],
                 ),
@@ -753,7 +774,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     child: KeyedSubtree(
                       key: ValueKey(_selectedRestaurantId),
                       child: !_accessLoaded
-                          ? const AppPageSkeleton(type: AppSkeletonType.dashboard)
+                          ? const AppPageSkeleton(
+                              type: AppSkeletonType.dashboard,
+                            )
                           : visibleNavItems.isEmpty
                           ? const Center(
                               child: Text(

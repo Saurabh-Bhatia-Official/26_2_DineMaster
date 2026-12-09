@@ -65,135 +65,173 @@ GoRouter _buildRouter([String? initialLocation]) {
       GoRoute(path: '/', builder: (context, state) => const LoginScreen()),
       GoRoute(
         path: '/guest-menu',
-        builder: (context, state) => GuestMenuScreen(
-          token: state.uri.queryParameters['t'] ?? '',
-        ),
+        builder: (context, state) =>
+            GuestMenuScreen(token: state.uri.queryParameters['t'] ?? ''),
       ),
       GoRoute(
         path: '/branch_selection',
         builder: (context, state) => const BranchSelectionScreen(),
       ),
       StatefulShellRoute.indexedStack(
-        builder: (context, state, navigationShell) => DashboardScreen(
-          child: navigationShell,
-        ),
+        builder: (context, state, navigationShell) =>
+            DashboardScreen(child: navigationShell),
         branches: [
-          StatefulShellBranch(routes: [
-            GoRoute(
-            path: '/dashboard',
-            builder: (context, state) => const OverviewScreen(),
-            ),
-          ]),
-          StatefulShellBranch(routes: [
-            GoRoute(
-            path: '/dashboard/pos',
-            builder: (context, state) {
-              final orderId = state.uri.queryParameters['orderId'];
-              final tableId = state.uri.queryParameters['tableId'];
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/dashboard',
+                builder: (context, state) => const OverviewScreen(),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/dashboard/pos',
+                builder: (context, state) {
+                  final orderId = state.uri.queryParameters['orderId'];
+                  final tableId = state.uri.queryParameters['tableId'];
 
-              return PosScreen(
-                reopenOrderId: orderId != null ? int.tryParse(orderId) : null,
-                selectedTableId: tableId != null ? int.tryParse(tableId) : null,
-              );
-            },
-            ),
-          ]),
-          StatefulShellBranch(routes: [
-            GoRoute(
-            path: '/dashboard/orders',
-            builder: (context, state) => const OrdersHistoryScreen(),
-            ),
-          ]),
-          StatefulShellBranch(routes: [
-            GoRoute(
-            path: '/dashboard/products_manage',
-            builder: (context, state) => const ProductsManagementScreen(),
-            ),
-          ]),
-          StatefulShellBranch(routes: [
-            GoRoute(
-            path: '/dashboard/accounts',
-            builder: (context, state) => const AccountsScreen(),
-            ),
-          ]),
-          StatefulShellBranch(routes: [
-            GoRoute(
-            path: '/dashboard/customers',
-            builder: (context, state) => const CustomersScreen(),
-            ),
-          ]),
-          StatefulShellBranch(routes: [
-            GoRoute(
-            path: '/dashboard/tables',
-            builder: (context, state) => const TablesScreen(),
-            ),
-          ]),
-          StatefulShellBranch(routes: [
-            GoRoute(
-            path: '/dashboard/waiter_order',
-            builder: (context, state) {
-              final tableId = state.uri.queryParameters['tableId'];
+                  return PosScreen(
+                    reopenOrderId: orderId != null
+                        ? int.tryParse(orderId)
+                        : null,
+                    selectedTableId: tableId != null
+                        ? int.tryParse(tableId)
+                        : null,
+                  );
+                },
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/dashboard/orders',
+                builder: (context, state) => const OrdersHistoryScreen(),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/dashboard/products_manage',
+                builder: (context, state) => const ProductsManagementScreen(),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/dashboard/accounts',
+                builder: (context, state) => const AccountsScreen(),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/dashboard/customers',
+                builder: (context, state) => const CustomersScreen(),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/dashboard/tables',
+                builder: (context, state) => const TablesScreen(),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/dashboard/waiter_order',
+                builder: (context, state) {
+                  final tableId = state.uri.queryParameters['tableId'];
 
-              return WaiterOrderScreen(
-                selectedTableId: tableId != null ? int.tryParse(tableId) : null,
-              );
-            },
-            ),
-          ]),
-          StatefulShellBranch(routes: [
-            GoRoute(
-            path: '/dashboard/kitchen',
-            builder: (context, state) => const KitchenScreen(),
-            ),
-          ]),
-          StatefulShellBranch(routes: [
-            GoRoute(
-            path: '/dashboard/live_tracking',
-            builder: (context, state) => const LiveTrackingScreen(),
-            ),
-          ]),
-          StatefulShellBranch(routes: [
-            GoRoute(
-            path: '/dashboard/inventory',
-            builder: (context, state) => const InventoryScreen(),
-            ),
-          ]),
-          StatefulShellBranch(routes: [
-            GoRoute(
-            path: '/dashboard/analytics',
-            builder: (context, state) => const AnalyticsScreen(),
-            ),
-          ]),
-          StatefulShellBranch(routes: [
-            GoRoute(
-            path: '/dashboard/settings',
-            builder: (context, state) => const SettingsScreen(),
-            ),
-          ]),
-          StatefulShellBranch(routes: [
-            GoRoute(
-            path: '/dashboard/user_management',
-            builder: (context, state) => const UserManagementScreen(),
-            ),
-          ]),
-          StatefulShellBranch(routes: [
-            GoRoute(
-            path: '/dashboard/menu_card',
-            builder: (context, state) => const MenuCardScreen(),
-            ),
-          ]),
-          StatefulShellBranch(routes: [
-            GoRoute(
-            path: '/dashboard/printer_settings',
-            builder: (context, state) => const PrinterSettingsScreen(),
-            ),
-          ]),
-          StatefulShellBranch(routes: [
-            GoRoute(
-            path: '/dashboard/restaurants',
-            builder: (context, state) => const RestaurantsScreen(),
-            ),
-          ]),
+                  return WaiterOrderScreen(
+                    selectedTableId: tableId != null
+                        ? int.tryParse(tableId)
+                        : null,
+                  );
+                },
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/dashboard/kitchen',
+                builder: (context, state) => const KitchenScreen(),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/dashboard/live_tracking',
+                builder: (context, state) => const LiveTrackingScreen(),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/dashboard/inventory',
+                builder: (context, state) => const InventoryScreen(),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/dashboard/analytics',
+                builder: (context, state) => const AnalyticsScreen(),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/dashboard/settings',
+                builder: (context, state) => const SettingsScreen(),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/dashboard/user_management',
+                builder: (context, state) => const UserManagementScreen(),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/dashboard/menu_card',
+                builder: (context, state) => const MenuCardScreen(),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/dashboard/printer_settings',
+                builder: (context, state) => const PrinterSettingsScreen(),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/dashboard/restaurants',
+                builder: (context, state) => const RestaurantsScreen(),
+              ),
+            ],
+          ),
         ],
       ),
     ],
@@ -226,37 +264,7 @@ class _MyAppState extends State<MyApp> {
         return MaterialApp.router(
           title: 'Dine Master',
           debugShowCheckedModeBanner: false,
-          builder: (context, child) => LayoutBuilder(
-            builder: (context, constraints) {
-              const scale = .92;
-              final width = constraints.maxWidth;
-              final height = constraints.maxHeight;
-              if (!width.isFinite || !height.isFinite) {
-                return child ?? const SizedBox.shrink();
-              }
-              final virtualSize = Size(width / scale, height / scale);
-              return ClipRect(
-                child: OverflowBox(
-                  alignment: Alignment.topLeft,
-                  minWidth: virtualSize.width,
-                  maxWidth: virtualSize.width,
-                  minHeight: virtualSize.height,
-                  maxHeight: virtualSize.height,
-                  child: MediaQuery(
-                    data: MediaQuery.of(context).copyWith(size: virtualSize),
-                    child: Transform.scale(
-                      scale: scale,
-                      alignment: Alignment.topLeft,
-                      child: SizedBox.fromSize(
-                        size: virtualSize,
-                        child: child ?? const SizedBox.shrink(),
-                      ),
-                    ),
-                  ),
-                ),
-              );
-            },
-          ),
+          builder: (_, child) => child ?? const SizedBox.shrink(),
           themeMode: ThemeMode.light,
           theme: ThemeData(
             useMaterial3: true,

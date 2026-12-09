@@ -8,6 +8,7 @@ import 'package:dine_master/screens/splash_screen.dart';
 import 'package:dine_master/screens/tables_screen.dart';
 import 'package:dine_master/models/table_model.dart';
 import 'package:dine_master/core/database/database_helper.dart';
+import 'helpers/responsive_test_asset_bundle.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -22,8 +23,11 @@ void main() {
       SharedPreferences.setMockInitialValues({'setup_data_choice': 'keep'});
 
       await tester.pumpWidget(
-        const MaterialApp(
-          home: SplashScreen(),
+        DefaultAssetBundle(
+          bundle: ResponsiveTestAssetBundle(),
+          child: const MaterialApp(
+            home: SplashScreen(),
+          ),
         ),
       );
       await tester.pump();

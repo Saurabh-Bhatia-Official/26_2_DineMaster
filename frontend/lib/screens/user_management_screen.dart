@@ -11,6 +11,7 @@ import '../repositories/user_repository.dart';
 import '../services/sync_service.dart';
 import '../services/dashboard_activity.dart';
 import '../widgets/app_loaders.dart';
+import '../widgets/responsive_dialog.dart';
 import '../services/backend_api_client.dart';
 import 'package:dine_master/core/theme/app_colors.dart';
 
@@ -178,8 +179,8 @@ class _UserManagementScreenState extends State<UserManagementScreen>
             builder: (context, setDialogState) => AlertDialog(
               title: const Text('Role Permissions'),
               content: SizedBox(
-                width: 520,
-                height: 480,
+                width: responsiveDialogContentWidth(context, 520),
+                height: responsiveDialogContentHeight(context, 480),
                 child: Column(
                   children: [
                     DropdownButtonFormField<String>(
@@ -760,8 +761,8 @@ class _UserManagementScreenState extends State<UserManagementScreen>
         builder: (dialogContext) => AlertDialog(
           title: Text(audit ? 'Staff audit history' : 'Active staff sessions'),
           content: SizedBox(
-            width: 500,
-            height: 360,
+            width: responsiveDialogContentWidth(context, 500),
+            height: responsiveDialogContentHeight(context, 360),
             child: entries.isEmpty
                 ? const Center(child: Text('No records found'))
                 : ListView.builder(

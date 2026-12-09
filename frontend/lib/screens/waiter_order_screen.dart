@@ -23,6 +23,7 @@ import '../services/dashboard_activity.dart';
 import 'waiter/waiter_models.dart';
 import 'waiter/components/waiter_cart_panel.dart';
 import 'waiter/components/waiter_menu_view.dart';
+import 'waiter/components/waiter_order_panels.dart';
 import 'waiter/components/waiter_floor_plan_view.dart';
 import 'waiter/components/item_customization_dialog.dart';
 import '../services/backend_api_client.dart';
@@ -2490,6 +2491,89 @@ class _WaiterOrderScreenState extends State<WaiterOrderScreen>
       return matchesCat && matchesSearch;
     }).toList();
 
+    final catalog = Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.all(16),
+          child: TextField(
+            decoration: InputDecoration(
+              hintText: 'Search Menu Item...',
+              prefixIcon: const Icon(Icons.search),
+              fillColor: Colors.white,
+              filled: true,
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: BorderSide.none,
+              ),
+            ),
+            onChanged: (value) => setState(() => _searchQuery = value),
+          ),
+        ),
+        Expanded(
+          child: WaiterMenuView(
+            categories: _categories,
+            selectedCategory: _selectedCategory,
+            onCategorySelected: (category) =>
+                setState(() => _selectedCategory = category),
+            filteredProducts: filteredProducts,
+            cartItems: _cartItems,
+            onProductTap: _handleProductTap,
+          ),
+        ),
+      ],
+    );
+    final cart = WaiterCartPanel(
+      orderType: _orderType,
+      selectedTableDisplayName: _selectedTableDisplayName,
+      selectedTableId: _selectedTableId,
+      tableInfoList: _tableInfoList,
+      cartItems: _cartItems,
+      customerNameController: _customerNameController,
+      customerPhoneController: _customerPhoneController,
+      waitersList: _waitersList,
+      chefsList: _chefsList,
+      selectedWaiterId: _selectedWaiterId,
+      selectedChefId: _selectedChefId,
+      onWaiterSelected: (id, name) => setState(() {
+        _selectedWaiterId = id;
+        _selectedWaiterName = name;
+      }),
+      onChefSelected: (id, name) => setState(() {
+        _selectedChefId = id;
+        _selectedChefName = name;
+      }),
+      showWaiterAssignment: _showWaiterAssignment,
+      showChefAssignment: _showChefAssignment,
+      onOrderTypeChanged: (value) {
+        setState(() {
+          _orderType = value;
+          if (_orderType != 'Dine-In') {
+            _selectedTableId = null;
+            _selectedTableDisplayName = 'Takeaway';
+          }
+        });
+      },
+      onTableSelected: (tableId) {
+        setState(() {
+          _selectedTableId = tableId;
+          if (tableId != null) {
+            final tableInfo = _tableInfoList.firstWhere(
+              (table) => table.table.id == tableId,
+              orElse: () => _tableInfoList.first,
+            );
+            _selectedTableDisplayName = tableInfo.displayNameForOrder;
+            _orderType = 'Dine-In';
+            _currentOrderGuestCount = tableInfo.combinedCapacity;
+          }
+        });
+      },
+      onDecrementCart: _decrementCart,
+      onRemoveCartItem: _removeCartItem,
+      onEditCartItem: _editCartItem,
+      onClearCart: () => setState(() => _cartItems.clear()),
+      onSendKOT: _submitWaiterOrder,
+    );
+
     return Column(
       children: [
         Container(
@@ -2508,103 +2592,9 @@ class _WaiterOrderScreenState extends State<WaiterOrderScreen>
           ),
         ),
         Expanded(
-          child: Row(
-            children: [
-              // Left Side: Catalog
-              Expanded(
-                flex: 5,
-                child: Column(
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.all(16.0),
-                      child: TextField(
-                        decoration: InputDecoration(
-                          hintText: 'Search Menu Item...',
-                          prefixIcon: const Icon(Icons.search),
-                          fillColor: Colors.white,
-                          filled: true,
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(12),
-                            borderSide: BorderSide.none,
-                          ),
-                        ),
-                        onChanged: (val) {
-                          setState(() => _searchQuery = val);
-                        },
-                      ),
-                    ),
-                    Expanded(
-                      child: WaiterMenuView(
-                        categories: _categories,
-                        selectedCategory: _selectedCategory,
-                        onCategorySelected: (cat) =>
-                            setState(() => _selectedCategory = cat),
-                        filteredProducts: filteredProducts,
-                        cartItems: _cartItems,
-                        onProductTap: _handleProductTap,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-
-              // Right Side: Cart Panel
-              Expanded(
-                flex: 3,
-                child: WaiterCartPanel(
-                  orderType: _orderType,
-                  selectedTableDisplayName: _selectedTableDisplayName,
-                  selectedTableId: _selectedTableId,
-                  tableInfoList: _tableInfoList,
-                  cartItems: _cartItems,
-                  customerNameController: _customerNameController,
-                  customerPhoneController: _customerPhoneController,
-                  waitersList: _waitersList,
-                  chefsList: _chefsList,
-                  selectedWaiterId: _selectedWaiterId,
-                  selectedChefId: _selectedChefId,
-                  onWaiterSelected: (id, name) => setState(() {
-                    _selectedWaiterId = id;
-                    _selectedWaiterName = name;
-                  }),
-                  onChefSelected: (id, name) => setState(() {
-                    _selectedChefId = id;
-                    _selectedChefName = name;
-                  }),
-                  showWaiterAssignment: _showWaiterAssignment,
-                  showChefAssignment: _showChefAssignment,
-                  onOrderTypeChanged: (val) {
-                    setState(() {
-                      _orderType = val;
-                      if (_orderType != 'Dine-In') {
-                        _selectedTableId = null;
-                        _selectedTableDisplayName = 'Takeaway';
-                      }
-                    });
-                  },
-                  onTableSelected: (tableId) {
-                    setState(() {
-                      _selectedTableId = tableId;
-                      if (tableId != null) {
-                        final tableInfo = _tableInfoList.firstWhere(
-                          (t) => t.table.id == tableId,
-                          orElse: () => _tableInfoList.first,
-                        );
-                        _selectedTableDisplayName =
-                            tableInfo.displayNameForOrder;
-                        _orderType = 'Dine-In';
-                        _currentOrderGuestCount = tableInfo.combinedCapacity;
-                      }
-                    });
-                  },
-                  onDecrementCart: _decrementCart,
-                  onRemoveCartItem: _removeCartItem,
-                  onEditCartItem: _editCartItem,
-                  onClearCart: () => setState(() => _cartItems.clear()),
-                  onSendKOT: _submitWaiterOrder,
-                ),
-              ),
-            ],
+          child: WaiterOrderPanels(
+            menu: catalog,
+            cart: cart,
           ),
         ),
       ],

@@ -5,6 +5,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'helpers/responsive_test_asset_bundle.dart';
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -54,7 +56,12 @@ void main() {
         ),
       ],
     );
-    await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+    await tester.pumpWidget(
+      DefaultAssetBundle(
+        bundle: ResponsiveTestAssetBundle(),
+        child: MaterialApp.router(routerConfig: router),
+      ),
+    );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 250));
     expect(tester.takeException(), isNull);
@@ -86,6 +93,38 @@ void main() {
     await pumpDashboard(tester, const Size(768, 1024));
     expect(find.byIcon(Icons.menu), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('dashboard shell fits every requested viewport width', (
+    tester,
+  ) async {
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    for (final width in [
+      320.0,
+      375,
+      390,
+      430,
+      600,
+      768,
+      900,
+      1024,
+      1280,
+      1366,
+      1440,
+      1920,
+    ]) {
+      await pumpDashboard(tester, Size(width.toDouble(), 900));
+      expect(
+        find.byIcon(Icons.menu),
+        width < 1024 ? findsOneWidget : findsNothing,
+      );
+      expect(find.text('/dashboard'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    }
   });
 
   testWidgets('mobile dashboard opens drawer and navigates without overflow', (

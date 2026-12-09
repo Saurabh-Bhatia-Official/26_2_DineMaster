@@ -14,6 +14,7 @@ import '../models/order_model.dart';
 import '../services/sync_service.dart';
 import '../services/dashboard_activity.dart';
 import '../widgets/app_loaders.dart';
+import '../widgets/responsive_dialog.dart';
 import 'pdf_preview_screen.dart';
 
 class OrdersHistoryScreen extends StatefulWidget {
@@ -234,7 +235,7 @@ class _OrdersHistoryScreenState extends State<OrdersHistoryScreen> {
           ],
         ),
         content: SizedBox(
-          width: 400,
+          width: responsiveDialogContentWidth(context, 400),
           child: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -489,8 +490,8 @@ class _OrdersHistoryScreenState extends State<OrdersHistoryScreen> {
                         child: Center(child: AppDotsLoader()),
                       )
                     : SizedBox(
-                        width: 600,
-                        height: 450,
+                        width: responsiveDialogContentWidth(context, 600),
+                        height: responsiveDialogContentHeight(context, 450),
                         child: DefaultTabController(
                           length: 2,
                           child: Column(
@@ -1203,8 +1204,10 @@ class _OrdersHistoryScreenState extends State<OrdersHistoryScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final isCompactLandscape = MediaQuery.sizeOf(context).height < 450;
     return Scaffold(
       appBar: AppBar(
+        toolbarHeight: isCompactLandscape ? 40 : kToolbarHeight,
         title: const Text('Order History Logs'),
         actions: [
           IconButton(icon: const Icon(Icons.refresh), onPressed: _loadOrders),
@@ -1214,7 +1217,7 @@ class _OrdersHistoryScreenState extends State<OrdersHistoryScreen> {
         children: [
           // Dynamic Filters Dashboard Section
           Padding(
-            padding: const EdgeInsets.all(16.0),
+            padding: EdgeInsets.all(isCompactLandscape ? 8 : 16),
             child: Card(
               elevation: 0,
               shape: RoundedRectangleBorder(
@@ -1222,10 +1225,11 @@ class _OrdersHistoryScreenState extends State<OrdersHistoryScreen> {
                 side: BorderSide(color: Colors.grey.shade200),
               ),
               child: Padding(
-                padding: const EdgeInsets.all(16),
+                padding: EdgeInsets.all(isCompactLandscape ? 8 : 16),
                 child: LayoutBuilder(
                   builder: (context, constraints) {
-                    final isMobile = constraints.maxWidth < 600;
+                    final isMobile =
+                        constraints.maxWidth < 600 && !isCompactLandscape;
 
                     final searchBar = TextField(
                       controller: _searchController,
@@ -1248,9 +1252,9 @@ class _OrdersHistoryScreenState extends State<OrdersHistoryScreen> {
                             : '${DateFormat('MMM dd').format(_selectedDateRange!.start)} - ${DateFormat('MMM dd').format(_selectedDateRange!.end)}',
                       ),
                       style: ElevatedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(
+                        padding: EdgeInsets.symmetric(
                           horizontal: 16,
-                          vertical: 16,
+                          vertical: isCompactLandscape ? 8 : 16,
                         ),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(12),
@@ -1366,15 +1370,35 @@ class _OrdersHistoryScreenState extends State<OrdersHistoryScreen> {
                           ],
                         ),
                         const SizedBox(height: 12),
-                        Row(
-                          children: [
-                            Expanded(child: dropdownType),
-                            const SizedBox(width: 16),
-                            Expanded(child: dropdownStatus),
-                            const SizedBox(width: 16),
-                            Expanded(child: dropdownPayment),
-                          ],
-                        ),
+                        if (isCompactLandscape)
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 4,
+                            children: [
+                              SizedBox(
+                                width: (constraints.maxWidth - 8) / 2,
+                                child: dropdownType,
+                              ),
+                              SizedBox(
+                                width: (constraints.maxWidth - 8) / 2,
+                                child: dropdownStatus,
+                              ),
+                              SizedBox(
+                                width: (constraints.maxWidth - 8) / 2,
+                                child: dropdownPayment,
+                              ),
+                            ],
+                          )
+                        else
+                          Row(
+                            children: [
+                              Expanded(child: dropdownType),
+                              const SizedBox(width: 16),
+                              Expanded(child: dropdownStatus),
+                              const SizedBox(width: 16),
+                              Expanded(child: dropdownPayment),
+                            ],
+                          ),
                       ],
                     );
                   },
