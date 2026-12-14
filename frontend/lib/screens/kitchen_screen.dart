@@ -45,7 +45,10 @@ class _KitchenScreenState extends State<KitchenScreen> {
   @override
   void initState() {
     super.initState();
-    DashboardActivity.register('/dashboard/kitchen', () => _loadKOTs(silent: true));
+    DashboardActivity.register(
+      '/dashboard/kitchen',
+      () => _loadKOTs(silent: true),
+    );
     _loadKOTs();
 
     // Live WebSocket synchronization
@@ -197,8 +200,8 @@ class _KitchenScreenState extends State<KitchenScreen> {
     for (final raw in rawKots.whereType<Map>()) {
       final kot = Map<String, dynamic>.from(raw);
       final orderId = (kot['orderId'] as num?)?.toInt();
-      final kotId = (kot['kotId'] as num?)?.toInt() ??
-          (kot['id'] as num?)?.toInt();
+      final kotId =
+          (kot['kotId'] as num?)?.toInt() ?? (kot['id'] as num?)?.toInt();
       if (orderId == null || kotId == null) continue;
       final items = kot['items'] is List
           ? (kot['items'] as List).whereType<Map>().map((item) {
@@ -206,7 +209,8 @@ class _KitchenScreenState extends State<KitchenScreen> {
               return {
                 'quantity': (value['quantity'] as num?)?.toInt() ?? 0,
                 'item_id': (value['itemId'] as num?)?.toInt(),
-                'product_name': value['name'] ??
+                'product_name':
+                    value['name'] ??
                     value['productName'] ??
                     value['product_name'] ??
                     'Item',
@@ -221,7 +225,8 @@ class _KitchenScreenState extends State<KitchenScreen> {
         'id': kotId,
         'order_id': orderId,
         'kot_number': kot['kotNumber'] ?? 'KOT-$kotId',
-        'table_number': kot['tableName'] ??
+        'table_number':
+            kot['tableName'] ??
             (tableId == null
                 ? 'Takeaway'
                 : (tableNames[tableId] ?? 'Table $tableId')),
@@ -229,14 +234,18 @@ class _KitchenScreenState extends State<KitchenScreen> {
         'notes': kot['notes'] ?? '',
         'customer_name': kot['customerName'] ?? 'Guest',
         'status': _displayKotStatus(rawStatus),
-        'time': kot['createdAt'] ?? kot['created_at'] ?? DateTime.now().toIso8601String(),
+        'time':
+            kot['createdAt'] ??
+            kot['created_at'] ??
+            DateTime.now().toIso8601String(),
         'started_cooking_at': kot['startedCookingAt'],
         'ready_at': kot['readyAt'],
         'served_at': kot['servedAt'],
         'delay_reason': kot['delayReason'],
         'chef_name': kot['assignedChef'] ?? kot['chefName'],
         'priority': kot['priority'] ?? 'Normal',
-        'estimated_time': (kot['estimatedMinutes'] as num?)?.toInt() ??
+        'estimated_time':
+            (kot['estimatedMinutes'] as num?)?.toInt() ??
             (kot['estimatedTime'] as num?)?.toInt() ??
             15,
         'items': items,
@@ -275,15 +284,13 @@ class _KitchenScreenState extends State<KitchenScreen> {
       if (await ApiMode.useBackendApi()) {
         final api = const BackendApiClient();
         if (newStatus == 'Delayed') {
-          await api.postJson(
-            '/api/v1/kitchen-tickets/$kotId/delay-reason',
-            {'reason': delayReason ?? ''},
-          );
+          await api.postJson('/api/v1/kitchen-tickets/$kotId/delay-reason', {
+            'reason': delayReason ?? '',
+          });
         } else {
-          await api.putJson(
-            '/api/v1/kitchen-tickets/$kotId/status',
-            {'status': newStatus.toUpperCase()},
-          );
+          await api.putJson('/api/v1/kitchen-tickets/$kotId/status', {
+            'status': newStatus.toUpperCase(),
+          });
         }
         await _loadKOTs(silent: true);
         return;
@@ -379,7 +386,8 @@ class _KitchenScreenState extends State<KitchenScreen> {
     } catch (e) {
       debugPrint('Could not update KOT $kotId: $e');
       if (mounted) {
-        AppFeedback.showSnackBar(context, 
+        AppFeedback.showSnackBar(
+          context,
           SnackBar(content: Text('Could not update kitchen ticket: $e')),
         );
       }
@@ -736,6 +744,7 @@ class _KitchenScreenState extends State<KitchenScreen> {
   @override
   Widget build(BuildContext context) {
     final filteredKots = _getFilteredKots();
+    final isCompact = MediaQuery.sizeOf(context).width < 600;
 
     // Stats calculations
     final activeCount = _kots.where((k) => k['status'] != 'Served').length;
@@ -754,42 +763,80 @@ class _KitchenScreenState extends State<KitchenScreen> {
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       appBar: AppBar(
-        title: const Text(
+        title: Text(
           'Kitchen Display System (KDS)',
-          style: TextStyle(fontWeight: FontWeight.bold),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontWeight: FontWeight.bold,
+            fontSize: isCompact ? 16 : 20,
+          ),
         ),
         backgroundColor: Colors.white,
         foregroundColor: Colors.black,
         elevation: 0,
         actions: [
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16.0),
-            child: Center(
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 6,
-                ),
-                decoration: BoxDecoration(
-                  color: AppColors.primaryLight,
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: Row(
-                  children: [
-                    const Icon(Icons.circle, color: Colors.green, size: 10),
-                    const SizedBox(width: 6),
-                    Text(
-                      'Live Workload: $activeCount Active',
-                      style: const TextStyle(
-                        fontWeight: FontWeight.bold,
-                        color: AppColors.primary,
-                      ),
+          if (isCompact)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: Center(
+                child: Tooltip(
+                  message: 'Live Workload: $activeCount Active',
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 6,
                     ),
-                  ],
+                    decoration: BoxDecoration(
+                      color: AppColors.primaryLight,
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.circle, color: Colors.green, size: 10),
+                        const SizedBox(width: 6),
+                        Text(
+                          '$activeCount',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.bold,
+                            color: AppColors.primary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            )
+          else
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16.0),
+              child: Center(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.primaryLight,
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.circle, color: Colors.green, size: 10),
+                      const SizedBox(width: 6),
+                      Text(
+                        'Live Workload: $activeCount Active',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          color: AppColors.primary,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
-          ),
           IconButton(
             icon: const Icon(Icons.refresh),
             onPressed: () => _loadKOTs(),
@@ -819,16 +866,20 @@ class _KitchenScreenState extends State<KitchenScreen> {
                     children: [
                       Expanded(
                         child: SegmentedButton<bool>(
-                          segments: const [
+                          segments: [
                             ButtonSegment<bool>(
                               value: false,
-                              icon: Icon(Icons.run_circle_outlined),
-                              label: Text('Active KOTs'),
+                              icon: const Icon(Icons.run_circle_outlined),
+                              label: Text(isCompact ? 'Active' : 'Active KOTs'),
                             ),
                             ButtonSegment<bool>(
                               value: true,
-                              icon: Icon(Icons.archive_outlined),
-                              label: Text('Completed KOTs Archive'),
+                              icon: const Icon(Icons.archive_outlined),
+                              label: Text(
+                                isCompact
+                                    ? 'Archive'
+                                    : 'Completed KOTs Archive',
+                              ),
                             ),
                           ],
                           selected: {_showHistoryArchive},
@@ -1449,15 +1500,18 @@ class _KitchenScreenState extends State<KitchenScreen> {
 
                 Expanded(
                   child: ElevatedButton(
-                    onPressed: _updatingKotIds.contains(kotId) ? null : () {
-                      if (status == 'Pending') {
-                        _updateKOTStatus(kotId, orderId, 'Cooking');
-                      } else if (status == 'Cooking' || status == 'Delayed') {
-                        _updateKOTStatus(kotId, orderId, 'Ready');
-                      } else if (status == 'Ready') {
-                        _updateKOTStatus(kotId, orderId, 'Served');
-                      }
-                    },
+                    onPressed: _updatingKotIds.contains(kotId)
+                        ? null
+                        : () {
+                            if (status == 'Pending') {
+                              _updateKOTStatus(kotId, orderId, 'Cooking');
+                            } else if (status == 'Cooking' ||
+                                status == 'Delayed') {
+                              _updateKOTStatus(kotId, orderId, 'Ready');
+                            } else if (status == 'Ready') {
+                              _updateKOTStatus(kotId, orderId, 'Served');
+                            }
+                          },
                     style: ElevatedButton.styleFrom(
                       backgroundColor: statusColor,
                       foregroundColor: Colors.white,

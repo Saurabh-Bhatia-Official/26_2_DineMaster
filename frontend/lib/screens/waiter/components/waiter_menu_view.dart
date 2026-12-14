@@ -25,6 +25,7 @@ class WaiterMenuView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final isCompact = MediaQuery.sizeOf(context).shortestSide < 600;
 
     return Row(
       children: [
@@ -79,11 +80,11 @@ class WaiterMenuView extends StatelessWidget {
             child: filteredProducts.isEmpty
                 ? const Center(child: Text('No products found'))
                 : GridView.builder(
-                    gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                    gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
                       maxCrossAxisExtent: 220,
                       crossAxisSpacing: 10,
                       mainAxisSpacing: 10,
-                      childAspectRatio: 0.85,
+                      childAspectRatio: isCompact ? 0.68 : 0.85,
                     ),
                     itemCount: filteredProducts.length,
                     itemBuilder: (context, index) {

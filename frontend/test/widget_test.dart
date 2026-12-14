@@ -1,13 +1,22 @@
 import 'package:dine_master/screens/login_screen.dart';
 import 'package:dine_master/screens/branch_selection_screen.dart';
 import 'package:dine_master/core/database/database_helper.dart';
+import 'package:dine_master/main.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'helpers/responsive_test_asset_bundle.dart';
+
 void main() {
   Future<void> pumpLogin(WidgetTester tester, Size size) async {
-    await tester.binding.setSurfaceSize(size);
-    await tester.pumpWidget(const MaterialApp(home: LoginScreen()));
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = size;
+    await tester.pumpWidget(
+      DefaultAssetBundle(
+        bundle: ResponsiveTestAssetBundle(),
+        child: const MaterialApp(home: LoginScreen()),
+      ),
+    );
     await tester.pump();
     expect(tester.takeException(), isNull);
     expect(find.text('Welcome back'), findsOneWidget);
@@ -18,7 +27,10 @@ void main() {
   testWidgets('login layout adapts across laptop, tablet, and mobile', (
     WidgetTester tester,
   ) async {
-    addTearDown(() => tester.binding.setSurfaceSize(null));
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
 
     await pumpLogin(tester, const Size(1366, 768));
     expect(find.text('A better way to\nrun your restaurant.'), findsOneWidget);
@@ -31,6 +43,51 @@ void main() {
     await pumpLogin(tester, const Size(390, 844));
     expect(find.text('DineMaster'), findsOneWidget);
     expect(find.byType(Image), findsOneWidget);
+
+    for (final width in [320.0, 375, 430, 600, 768, 900, 1280, 1440, 1920]) {
+      await pumpLogin(tester, Size(width.toDouble(), 900));
+      expect(tester.takeException(), isNull);
+    }
+  });
+
+  testWidgets('application preserves the real viewport at all target widths', (
+    WidgetTester tester,
+  ) async {
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    for (final width in [
+      320.0,
+      375,
+      390,
+      430,
+      600,
+      768,
+      900,
+      1024,
+      1280,
+      1366,
+      1440,
+      1920,
+    ]) {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = Size(width.toDouble(), 900);
+      await tester.pumpWidget(
+        DefaultAssetBundle(
+          bundle: ResponsiveTestAssetBundle(),
+          child: const MyApp(initialLocation: '/'),
+        ),
+      );
+      await tester.pump();
+
+      expect(
+        MediaQuery.sizeOf(tester.element(find.byType(LoginScreen))).width,
+        width.toDouble(),
+      );
+      expect(tester.takeException(), isNull);
+    }
   });
 
   testWidgets('branch selection adapts and filters API branch data', (
@@ -56,18 +113,28 @@ void main() {
     ];
 
     Future<void> pumpBranches(Size size) async {
-      await tester.binding.setSurfaceSize(size);
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = size;
       await tester.pumpWidget(
-        MaterialApp(
-          home: BranchSelectionScreen(restaurantsLoader: () async => branches),
+        DefaultAssetBundle(
+          bundle: ResponsiveTestAssetBundle(),
+          child: MaterialApp(
+            home: BranchSelectionScreen(
+              restaurantsLoader: () async => branches,
+            ),
+          ),
         ),
       );
       await tester.pump();
       await tester.pump();
-      expect(tester.takeException(), isNull);
+      final error = tester.takeException();
+      expect(error, isNull, reason: 'Viewport width: ${size.width}; $error');
     }
 
-    addTearDown(() => tester.binding.setSurfaceSize(null));
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
     addTearDown(() => DatabaseHelper.currentRestaurantId = null);
     DatabaseHelper.currentRestaurantId = 1;
 
@@ -89,5 +156,10 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.text('Spice Route Central'), findsNothing);
     expect(find.text('Harbor Kitchen'), findsOneWidget);
+
+    for (final width in [320.0, 375, 430, 600, 768, 900, 1280, 1440, 1920]) {
+      await pumpBranches(Size(width.toDouble(), 900));
+      expect(tester.takeException(), isNull, reason: 'Viewport width: $width');
+    }
   });
 }

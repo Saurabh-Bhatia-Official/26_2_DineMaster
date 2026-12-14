@@ -19,7 +19,10 @@ class _PrinterSettingsScreenState extends State<PrinterSettingsScreen> {
   @override
   void initState() {
     super.initState();
-    DashboardActivity.register('/dashboard/printer_settings', _loadPrinterSettings);
+    DashboardActivity.register(
+      '/dashboard/printer_settings',
+      _loadPrinterSettings,
+    );
     _loadPrinterSettings();
   }
 
@@ -37,7 +40,8 @@ class _PrinterSettingsScreenState extends State<PrinterSettingsScreen> {
     setState(() {
       _ipController.text = prefs.getString('printer_ip') ?? '192.168.1.100';
       _portController.text = prefs.getString('printer_port') ?? '9100';
-      _nameController.text = prefs.getString('printer_name') ?? 'Thermal Printer';
+      _nameController.text =
+          prefs.getString('printer_name') ?? 'Thermal Printer';
       _isLoading = false;
     });
   }
@@ -47,78 +51,78 @@ class _PrinterSettingsScreenState extends State<PrinterSettingsScreen> {
     await prefs.setString('printer_ip', _ipController.text.trim());
     await prefs.setString('printer_port', _portController.text.trim());
     await prefs.setString('printer_name', _nameController.text.trim());
-
-
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Printer Settings'),
-      ),
+      appBar: AppBar(title: const Text('Printer Settings')),
       body: _isLoading
           ? const AppPageSkeleton(type: AppSkeletonType.form)
           : Padding(
               padding: const EdgeInsets.all(16.0),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'Configure Thermal Printer',
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 16),
-                  TextField(
-                    controller: _nameController,
-                    decoration: const InputDecoration(
-                      labelText: 'Printer Name',
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: _ipController,
-                    decoration: const InputDecoration(
-                      labelText: 'IP Address',
-                      border: OutlineInputBorder(),
-                    ),
-                    keyboardType: TextInputType.values[0], // TextInputType.numberWithOptions(decimal: true)
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: _portController,
-                    decoration: const InputDecoration(
-                      labelText: 'Port',
-                      border: OutlineInputBorder(),
-                    ),
-                    keyboardType: TextInputType.number,
-                  ),
-                  const SizedBox(height: 24),
-                  SizedBox(
-                    width: double.infinity,
-                    child: ElevatedButton(
-                      onPressed: _savePrinterSettings,
-                      style: ElevatedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(vertical: 16),
+              child: SingleChildScrollView(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Configure Thermal Printer',
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
                       ),
-                      child: const Text('Save Settings'),
                     ),
-                  ),
-                  const SizedBox(height: 12),
-                  SizedBox(
-                    width: double.infinity,
-                    child: OutlinedButton(
-                      onPressed: () {
-
-                      },
-                      style: OutlinedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(vertical: 16),
+                    const SizedBox(height: 16),
+                    TextField(
+                      controller: _nameController,
+                      decoration: const InputDecoration(
+                        labelText: 'Printer Name',
+                        border: OutlineInputBorder(),
                       ),
-                      child: const Text('Test Connection'),
                     ),
-                  ),
-                ],
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: _ipController,
+                      decoration: const InputDecoration(
+                        labelText: 'IP Address',
+                        border: OutlineInputBorder(),
+                      ),
+                      keyboardType: TextInputType
+                          .values[0], // TextInputType.numberWithOptions(decimal: true)
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: _portController,
+                      decoration: const InputDecoration(
+                        labelText: 'Port',
+                        border: OutlineInputBorder(),
+                      ),
+                      keyboardType: TextInputType.number,
+                    ),
+                    const SizedBox(height: 24),
+                    SizedBox(
+                      width: double.infinity,
+                      child: ElevatedButton(
+                        onPressed: _savePrinterSettings,
+                        style: ElevatedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 16),
+                        ),
+                        child: const Text('Save Settings'),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton(
+                        onPressed: () {},
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 16),
+                        ),
+                        child: const Text('Test Connection'),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
     );

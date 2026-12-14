@@ -124,7 +124,8 @@ class _BranchSelectionScreenState extends State<BranchSelectionScreen> {
     try {
       var selectedId = id;
       final cloudSyncId = branch['syncId']?.toString();
-      if (!kIsWeb && branch.containsKey('tenantId') &&
+      if (!kIsWeb &&
+          branch.containsKey('tenantId') &&
           (cloudSyncId == null || cloudSyncId.isEmpty)) {
         throw StateError(
           'The cloud database is missing Edge identity migrations. Apply the approved M28 migrations before setting up offline mode.',
@@ -180,10 +181,7 @@ class _BranchSelectionScreenState extends State<BranchSelectionScreen> {
   }
 
   void _showMessage(String message) {
-    AppFeedback.showSnackBar(
-      context,
-      SnackBar(content: Text(message)),
-    );
+    AppFeedback.showSnackBar(context, SnackBar(content: Text(message)));
   }
 
   @override
@@ -696,10 +694,13 @@ class _BranchSelectionScreenState extends State<BranchSelectionScreen> {
                             _detailLine(Icons.phone_outlined, phone),
                           ],
                           const Spacer(),
-                          Row(
+                          Wrap(
+                            alignment: WrapAlignment.spaceBetween,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            spacing: 8,
+                            runSpacing: 8,
                             children: [
                               if (code.isNotEmpty) _codePill(code),
-                              const Spacer(),
                               AnimatedSwitcher(
                                 duration: const Duration(milliseconds: 160),
                                 child: isPending

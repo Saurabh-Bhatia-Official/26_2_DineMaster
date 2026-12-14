@@ -252,21 +252,42 @@ void main() {
     );
 
     testWidgets(
-      'TablesScreen layout remains overflow-free under narrow mobile dimensions',
+      'TablesScreen remains overflow-free across target viewport widths',
       (tester) async {
-        // Narrow mobile screen width (360x640)
-        await tester.binding.setSurfaceSize(const Size(360, 640));
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
 
+        tester.view.devicePixelRatio = 1;
         await tester.pumpWidget(const MaterialApp(home: TablesScreen()));
-
         await tester.runAsync(() async {
           await Future.delayed(const Duration(milliseconds: 300));
         });
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 100));
 
-        // No flutter exception or render flex overflow should have occurred
-        expect(tester.takeException(), isNull);
+        for (final width in [
+          320.0,
+          375,
+          390,
+          430,
+          600,
+          768,
+          900,
+          1024,
+          1280,
+          1366,
+          1440,
+          1920,
+        ]) {
+          tester.view.physicalSize = Size(width.toDouble(), 900);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 100));
+          expect(
+            tester.takeException(),
+            isNull,
+            reason: 'Viewport width: $width',
+          );
+        }
       },
     );
   });

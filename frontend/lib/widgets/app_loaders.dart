@@ -46,7 +46,11 @@ class _AppShimmerState extends State<AppShimmer>
         return LinearGradient(
           begin: Alignment(shift - 1, 0),
           end: Alignment(shift + 1, 0),
-          colors: const [Color(0xFFE9EAEC), Color(0xFFF8F8F8), Color(0xFFE9EAEC)],
+          colors: const [
+            Color(0xFFE9EAEC),
+            Color(0xFFF8F8F8),
+            Color(0xFFE9EAEC),
+          ],
           stops: const [0.2, 0.5, 0.8],
         ).createShader(bounds);
       },
@@ -76,52 +80,52 @@ class AppPageSkeleton extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.all(24),
         child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _block(width: 220, height: 25),
-          const SizedBox(height: 10),
-          _block(width: 150, height: 12, radius: 6),
-          const SizedBox(height: 24),
-          if (type == AppSkeletonType.dashboard) ...[
-            _block(height: 92, radius: 16),
-            const SizedBox(height: 18),
-            _metricCards(),
-            const SizedBox(height: 18),
-            _block(height: 220, radius: 16),
-          ] else if (type == AppSkeletonType.grid) ...[
-            _block(height: 42),
-            const SizedBox(height: 18),
-            _gridCards(),
-          ] else if (type == AppSkeletonType.form) ...[
-            for (var i = 0; i < 5; i++) ...[
-              _block(height: 58),
-              const SizedBox(height: 14),
-            ],
-          ] else ...[
-            _block(height: 44),
-            const SizedBox(height: 16),
-            for (var i = 0; i < 5; i++) ...[
-              Row(
-                children: [
-                  _block(width: 42, height: 42, radius: 12),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        _block(width: 190, height: 13, radius: 6),
-                        const SizedBox(height: 8),
-                        _block(width: 125, height: 10, radius: 5),
-                      ],
-                    ),
-                  ),
-                  _block(width: 64, height: 24, radius: 8),
-                ],
-              ),
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _block(width: 220, height: 25),
+            const SizedBox(height: 10),
+            _block(width: 150, height: 12, radius: 6),
+            const SizedBox(height: 24),
+            if (type == AppSkeletonType.dashboard) ...[
+              _block(height: 92, radius: 16),
               const SizedBox(height: 18),
+              _metricCards(),
+              const SizedBox(height: 18),
+              _block(height: 220, radius: 16),
+            ] else if (type == AppSkeletonType.grid) ...[
+              _block(height: 42),
+              const SizedBox(height: 18),
+              _gridCards(),
+            ] else if (type == AppSkeletonType.form) ...[
+              for (var i = 0; i < 5; i++) ...[
+                _block(height: 58),
+                const SizedBox(height: 14),
+              ],
+            ] else ...[
+              _block(height: 44),
+              const SizedBox(height: 16),
+              for (var i = 0; i < 5; i++) ...[
+                Row(
+                  children: [
+                    _block(width: 42, height: 42, radius: 12),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          _block(width: 190, height: 13, radius: 6),
+                          const SizedBox(height: 8),
+                          _block(width: 125, height: 10, radius: 5),
+                        ],
+                      ),
+                    ),
+                    _block(width: 64, height: 24, radius: 8),
+                  ],
+                ),
+                const SizedBox(height: 18),
+              ],
             ],
           ],
-        ],
         ),
       ),
     ),
@@ -164,7 +168,11 @@ class AppDotsLoader extends StatefulWidget {
   final double size;
   final Color color;
 
-  const AppDotsLoader({super.key, this.size = 7, this.color = AppColors.orange});
+  const AppDotsLoader({
+    super.key,
+    this.size = 7,
+    this.color = AppColors.orange,
+  });
 
   @override
   State<AppDotsLoader> createState() => _AppDotsLoaderState();
@@ -192,22 +200,25 @@ class _AppDotsLoaderState extends State<AppDotsLoader>
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: _controller,
-    builder: (context, _) => Row(
-      mainAxisSize: MainAxisSize.min,
-      children: List.generate(3, (index) {
-        final phase = (_controller.value * 3 - index).abs();
-        final wave = math.max(0.0, 1 - phase).toDouble();
-        return Container(
-          width: widget.size,
-          height: widget.size,
-          margin: EdgeInsets.symmetric(horizontal: widget.size * .32),
-          decoration: BoxDecoration(
-            color: widget.color.withValues(alpha: .35 + wave * .65),
-            shape: BoxShape.circle,
-          ),
-          transform: Matrix4.diagonal3Values(1, 1 + wave * .35, 1),
-        );
-      }),
+    builder: (context, _) => FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: List.generate(3, (index) {
+          final phase = (_controller.value * 3 - index).abs();
+          final wave = math.max(0.0, 1 - phase).toDouble();
+          return Container(
+            width: widget.size,
+            height: widget.size,
+            margin: EdgeInsets.symmetric(horizontal: widget.size * .32),
+            decoration: BoxDecoration(
+              color: widget.color.withValues(alpha: .35 + wave * .65),
+              shape: BoxShape.circle,
+            ),
+            transform: Matrix4.diagonal3Values(1, 1 + wave * .35, 1),
+          );
+        }),
+      ),
     ),
   );
 }
@@ -280,7 +291,9 @@ class _AppOperationProgressState extends State<AppOperationProgress> {
     super.initState();
     _stopwatch.start();
     _timer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted) setState(() => _elapsedSeconds = _stopwatch.elapsed.inSeconds);
+      if (mounted) {
+        setState(() => _elapsedSeconds = _stopwatch.elapsed.inSeconds);
+      }
     });
   }
 
@@ -313,7 +326,10 @@ class _AppOperationProgressState extends State<AppOperationProgress> {
             Expanded(
               child: Text(
                 '${widget.message}: ${_elapsedSeconds}s elapsed',
-                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ),
           ],
