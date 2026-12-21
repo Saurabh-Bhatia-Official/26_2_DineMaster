@@ -58,6 +58,34 @@ class UserRepository {
     );
   }
 
+  /// Authenticates a standalone desktop account against the local SQLite DB.
+  /// This path is intentionally separate from cloud tenant authentication.
+  Future<UserModel?> loginLocal(String username, String password) async {
+    final db = await _dbHelper.database;
+    final rows = await db.query(
+      'users',
+      where: 'LOWER(username) = ? AND is_active = 1',
+      whereArgs: [username.trim().toLowerCase()],
+      limit: 1,
+    );
+    if (rows.isEmpty ||
+        rows.first['password']?.toString() !=
+            DatabaseHelper.hashPassword(password)) {
+      return null;
+    }
+
+    final user = UserModel.fromMap(rows.first);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('use_backend_api', false);
+    await prefs.setString('username', user.username);
+    await prefs.setString('role', user.role);
+    await prefs.remove('permissions');
+    await AuthTokenStorage.clear();
+    await prefs.remove('token');
+    await prefs.remove('flutter.token');
+    return user;
+  }
+
   Future<UserModel?> loginSuperAdmin(String username, String password) async {
     try {
       final response = await _apiClient.postJson(

@@ -1,10 +1,12 @@
 import '../widgets/app_feedback.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/database/database_helper.dart';
+import '../core/api/api_mode.dart';
 import '../repositories/user_repository.dart';
 import '../services/auth_token_storage.dart';
 import '../services/backend_api_client.dart';
@@ -31,6 +33,7 @@ class _LoginScreenState extends State<LoginScreen> {
   bool _obscurePassword = true;
   bool _isLoading = false;
   bool _superAdminMode = false;
+  bool _localMode = false;
   String? _loginError;
 
   @override
@@ -74,6 +77,30 @@ class _LoginScreenState extends State<LoginScreen> {
       final tenantCode = _tenantCodeController.text.trim();
       final password = _passwordController.text;
       final prefs = await SharedPreferences.getInstance();
+      if (_localMode) {
+        await prefs.setBool('use_backend_api', false);
+        await prefs.setBool('is_server', true);
+        final user = await UserRepository().loginLocal(username, password);
+        if (!mounted) return;
+        if (user == null) {
+          setState(() => _loginError = 'Invalid local username or password.');
+          return;
+        }
+        final localDb = await DatabaseHelper.instance.database;
+        final restaurants = await localDb.query(
+          'restaurants',
+          columns: ['id'],
+          orderBy: 'id ASC',
+          limit: 1,
+        );
+        if (restaurants.isNotEmpty) {
+          final restaurantId = (restaurants.first['id'] as num).toInt();
+          DatabaseHelper.currentRestaurantId = restaurantId;
+          await ApiMode.setCurrentRestaurantId(restaurantId);
+        }
+        context.go('/dashboard');
+        return;
+      }
       // Cloud credentials establish the session. The API mode preference only
       // controls business-data routing after the branch Edge host is selected.
       if (!_superAdminMode && tenantCode.isEmpty) {
@@ -439,9 +466,33 @@ class _LoginScreenState extends State<LoginScreen> {
                 style: TextButton.styleFrom(foregroundColor: _orange),
               ),
             ),
+            if (!kIsWeb) ...[
+              const SizedBox(height: 4),
+              SegmentedButton<bool>(
+                segments: const [
+                  ButtonSegment<bool>(
+                    value: false,
+                    label: Text('Cloud account'),
+                    icon: Icon(Icons.cloud_outlined),
+                  ),
+                  ButtonSegment<bool>(
+                    value: true,
+                    label: Text('Local SQLite'),
+                    icon: Icon(Icons.storage_outlined),
+                  ),
+                ],
+                selected: {_localMode},
+                onSelectionChanged: _isLoading
+                    ? null
+                    : (selection) => setState(() {
+                        _localMode = selection.first;
+                        _loginError = null;
+                      }),
+              ),
+            ],
             const SizedBox(height: 30),
             Visibility(
-              visible: !_superAdminMode,
+              visible: !_superAdminMode && !_localMode,
               maintainState: true,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -596,6 +647,15 @@ class _LoginScreenState extends State<LoginScreen> {
               textAlign: TextAlign.center,
               style: TextStyle(color: Color(0xFF9A9EA2), fontSize: 11),
             ),
+            if (_localMode) ...[
+              const SizedBox(height: 8),
+              TextButton.icon(
+                onPressed: _isLoading ? null : _showRegisterDialog,
+                icon: const Icon(Icons.person_add_alt_1_outlined, size: 18),
+                label: const Text('Create a local SQLite account'),
+                style: TextButton.styleFrom(foregroundColor: _orange),
+              ),
+            ],
           ],
         ),
       ),
@@ -648,7 +708,7 @@ class _LoginScreenState extends State<LoginScreen> {
     final usernameController = TextEditingController();
     final passwordController = TextEditingController();
     final formKey = GlobalKey<FormState>();
-    String role = 'Waiter';
+    String role = 'Owner';
     bool obscure = true;
     bool registering = false;
 
