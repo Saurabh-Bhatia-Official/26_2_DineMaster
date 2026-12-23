@@ -141,10 +141,15 @@ class _OverviewScreenState extends State<OverviewScreen> {
 
       if (await ApiMode.useBackendApi()) {
         final today = DateTime.now();
+        final canSeeRevenueTrend =
+            (role == 'OWNER' || role == 'MANAGER') &&
+            permissions.contains('report:sales');
         final responses = await Future.wait([
           _summaryFor(branchId, today),
           OrderApiRepository().getOrders(branchId, limit: 5),
-          _revenueTrendFor(branchId, _rangeDays),
+          canSeeRevenueTrend
+              ? _revenueTrendFor(branchId, _rangeDays)
+              : Future<List<dynamic>>.value(const []),
         ]);
         final summary = responses.first as Map<String, dynamic>;
         final metrics = summary['metrics'] is Map

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:dine_master/core/theme/app_colors.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'package:go_router/go_router.dart';
@@ -35,12 +36,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
   List<Map<String, dynamic>> _restaurants = [];
   int? _selectedRestaurantId;
   String _username = 'User';
+  String _role = 'STAFF';
   Set<String> _permissions = {};
   bool _accessLoaded = false;
   bool _notificationsEnabled = false;
   int _unreadNotificationCount = 0;
   bool _loadingNotificationCount = false;
   Timer? _notificationRefreshTimer;
+  final ScrollController _navigationScrollController = ScrollController();
 
   @override
   void initState() {
@@ -57,6 +60,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   @override
   void dispose() {
     _notificationRefreshTimer?.cancel();
+    _navigationScrollController.dispose();
     super.dispose();
   }
 
@@ -104,6 +108,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
     setState(() {
       _username = prefs.getString('username') ?? 'User';
+      _role = role;
       _permissions = permissions;
       _accessLoaded = true;
       _notificationsEnabled =
@@ -181,6 +186,20 @@ class _DashboardScreenState extends State<DashboardScreen> {
       ),
     );
     _refreshUnreadNotificationCount();
+  }
+
+  String _roleLabel(String role) {
+    return switch (RoleNames.canonical(role)) {
+      'OWNER' => 'Owner',
+      'MANAGER' => 'Manager',
+      'CASHIER' => 'Cashier',
+      'WAITER' => 'Waiter',
+      'CHEF' => 'Chef',
+      'INVENTORY_MANAGER' => 'Inventory Manager',
+      'SUPER_ADMIN' => 'System Admin',
+      'STAFF' => 'Staff',
+      _ => role.replaceAll('_', ' '),
+    };
   }
 
   Set<String> _defaultPermissions(String role) {
@@ -541,16 +560,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     size: 19,
                   ),
                 ),
-                title: const Text(
-                  'Owner Account',
+                title: Text(
+                  _username,
                   style: TextStyle(
                     color: Colors.white,
                     fontWeight: FontWeight.w700,
                     fontSize: 12,
                   ),
                 ),
-                subtitle: const Text(
-                  'System Admin',
+                subtitle: Text(
+                  _roleLabel(_role),
                   style: TextStyle(color: Colors.white60, fontSize: 10),
                 ),
                 trailing: IconButton(
@@ -617,45 +636,41 @@ class _DashboardScreenState extends State<DashboardScreen> {
     }
 
     return Scaffold(
-      drawer: !isDesktop
-          ? Drawer(
-              backgroundColor: AppColors.charcoalDeep,
-              child: _buildSidebar(context, activeIndex),
-            )
-          : null,
-      body: Row(
+      body: Column(
         children: [
-          if (isDesktop) _buildSidebar(context, activeIndex),
-          Expanded(
-            child: Column(
-              children: [
                 AppBar(
-                  leading: !isDesktop
-                      ? Builder(
-                          builder: (context) => IconButton(
-                            icon: const Icon(Icons.menu),
-                            onPressed: () {
-                              Scaffold.of(context).openDrawer();
-                            },
-                          ),
-                        )
-                      : null,
-                  leadingWidth: isDesktop ? null : 52,
-                  titleSpacing: isCompact ? 0 : 16,
+                  automaticallyImplyLeading: false,
+                  titleSpacing: isCompact ? 16 : 24,
                   title: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        activeIndex >= 0 && activeIndex < visibleNavItems.length
-                            ? visibleNavItems[activeIndex]['label'] as String
-                            : 'Workspace',
-                        style: const TextStyle(
-                          color: AppColors.ink,
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: -.25,
-                        ),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(7),
+                            child: Image.asset(
+                              'assets/images/logo.jpg',
+                              width: 30,
+                              height: 30,
+                              fit: BoxFit.cover,
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Text(
+                            activeIndex >= 0 &&
+                                    activeIndex < visibleNavItems.length
+                                ? visibleNavItems[activeIndex]['label'] as String
+                                : 'Workspace',
+                            style: const TextStyle(
+                              color: AppColors.ink,
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: -.25,
+                            ),
+                          ),
+                        ],
                       ),
                     ],
                   ),
@@ -817,8 +832,114 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         ),
                         onPressed: _openNotifications,
                       ),
+                    IconButton(
+                      tooltip: 'Log out',
+                      icon: const Icon(Icons.logout_rounded),
+                      onPressed: () async {
+                        await UserRepository().logout();
+                        if (context.mounted) context.go('/');
+                      },
+                    ),
                     const SizedBox(width: 6),
                   ],
+                ),
+                Container(
+                  height: 58,
+                  width: double.infinity,
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    border: Border(
+                      bottom: BorderSide(
+                        color: AppColors.line.withValues(alpha: .8),
+                      ),
+                    ),
+                  ),
+                  child: Listener(
+                    onPointerSignal: (event) {
+                      if (event is PointerScrollEvent &&
+                          _navigationScrollController.hasClients) {
+                        final position = _navigationScrollController.position;
+                        final delta = event.scrollDelta.dx != 0
+                            ? event.scrollDelta.dx
+                            : event.scrollDelta.dy;
+                        _navigationScrollController.jumpTo(
+                          (position.pixels + delta).clamp(
+                            position.minScrollExtent,
+                            position.maxScrollExtent,
+                          ).toDouble(),
+                        );
+                      }
+                    },
+                    child: Scrollbar(
+                      controller: _navigationScrollController,
+                      thumbVisibility: true,
+                      trackVisibility: true,
+                      scrollbarOrientation: ScrollbarOrientation.bottom,
+                      child: SingleChildScrollView(
+                        controller: _navigationScrollController,
+                        scrollDirection: Axis.horizontal,
+                        padding: const EdgeInsets.fromLTRB(14, 7, 14, 10),
+                        child: Row(
+                      children: List.generate(visibleNavItems.length, (index) {
+                        final item = visibleNavItems[index];
+                        final selected = index == activeIndex;
+                        return Padding(
+                          padding: const EdgeInsets.only(right: 7),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(10),
+                            onTap: () => context.go(item['route'] as String),
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 160),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 9,
+                              ),
+                              decoration: BoxDecoration(
+                                color: selected
+                                    ? AppColors.orange.withValues(alpha: .12)
+                                    : Colors.transparent,
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(
+                                  color: selected
+                                      ? AppColors.orange.withValues(alpha: .28)
+                                      : Colors.transparent,
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    selected
+                                        ? item['selectedIcon'] as IconData
+                                        : item['icon'] as IconData,
+                                    size: 17,
+                                    color: selected
+                                        ? AppColors.orange
+                                        : AppColors.ink.withValues(alpha: .66),
+                                  ),
+                                  const SizedBox(width: 7),
+                                  Text(
+                                    item['label'] as String,
+                                    style: TextStyle(
+                                      color: selected
+                                          ? AppColors.orange
+                                          : AppColors.ink.withValues(alpha: .78),
+                                      fontSize: 12,
+                                      fontWeight: selected
+                                          ? FontWeight.w700
+                                          : FontWeight.w500,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        );
+                      }),
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
                 Expanded(
                   child: Container(
@@ -839,9 +960,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     ),
                   ),
                 ),
-              ],
-            ),
-          ),
         ],
       ),
     );

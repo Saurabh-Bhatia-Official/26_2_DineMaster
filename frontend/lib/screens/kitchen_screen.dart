@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../core/database/database_helper.dart';
 import '../core/api/api_mode.dart';
 import '../repositories/table_repository.dart';
+import '../repositories/user_repository.dart';
 import '../services/backend_api_client.dart';
 import 'package:dine_master/core/theme/app_colors.dart';
 import 'package:intl/intl.dart';
@@ -411,7 +412,7 @@ class _KitchenScreenState extends State<KitchenScreen> {
       final kotId = kot['id'] as int;
       if (_delayPromptedKotIds.contains(kotId)) continue;
 
-      final created = DateTime.tryParse(kot['time'] as String) ?? now;
+      final created = DateTime.tryParse(kot['time'] as String)?.toLocal() ?? now;
       final est = kot['estimated_time'] as int? ?? 15;
       if (now.difference(created).inMinutes >= est) {
         _delayPromptedKotIds.add(kotId);
@@ -484,29 +485,43 @@ class _KitchenScreenState extends State<KitchenScreen> {
 
   void _showAssignChefDialog(int kotId, int orderId, String currentChef) async {
     try {
-      final db = await _dbHelper.database;
-      final chefRecords = await db.query(
-        'users',
-        where: "role = ? AND is_active = 1",
-        whereArgs: ['Chef'],
-      );
-      final List<String> chefNames = chefRecords
-          .map((c) => c['name'] as String)
-          .toList();
+      final List<Map<String, dynamic>> chefs;
+      if (await ApiMode.useBackendApi()) {
+        final branchId = DatabaseHelper.currentRestaurantId;
+        if (branchId == null) throw StateError('Select a branch first.');
+        chefs = await UserRepository().getAssignedStaffOptions(
+          branchId,
+          'CHEF',
+        );
+      } else {
+        final db = await _dbHelper.database;
+        final rows = await db.query(
+          'users',
+          where: "role = ? AND is_active = 1",
+          whereArgs: ['Chef'],
+        );
+        chefs = rows;
+      }
 
       if (!mounted) return;
 
-      String selectedChef = currentChef;
+      final currentChefMatches = chefs
+          .where((chef) => chef['name']?.toString() == currentChef)
+          .toList();
+      Map<String, dynamic>? selectedChef = currentChefMatches.isEmpty
+          ? null
+          : currentChefMatches.first;
       String searchQuery = "";
 
       showDialog(
         context: context,
         builder: (context) => StatefulBuilder(
           builder: (context, setStateDialog) {
-            final filteredChefs = chefNames
+            final filteredChefs = chefs
                 .where(
-                  (name) =>
-                      name.toLowerCase().contains(searchQuery.toLowerCase()),
+                  (chef) => (chef['name']?.toString() ?? '')
+                      .toLowerCase()
+                      .contains(searchQuery.toLowerCase()),
                 )
                 .toList();
 
@@ -557,7 +572,8 @@ class _KitchenScreenState extends State<KitchenScreen> {
                               itemCount: filteredChefs.length,
                               itemBuilder: (context, idx) {
                                 final chef = filteredChefs[idx];
-                                final isSelected = chef == selectedChef;
+                                final chefName = chef['name']?.toString() ?? 'Chef';
+                                final isSelected = chef['id'] == selectedChef?['id'];
                                 return ListTile(
                                   leading: CircleAvatar(
                                     backgroundColor: isSelected
@@ -567,11 +583,11 @@ class _KitchenScreenState extends State<KitchenScreen> {
                                         ? Colors.white
                                         : Colors.black,
                                     child: Text(
-                                      chef.substring(0, 1).toUpperCase(),
+                                      chefName.substring(0, 1).toUpperCase(),
                                     ),
                                   ),
                                   title: Text(
-                                    chef,
+                                    chefName,
                                     style: TextStyle(
                                       fontWeight: isSelected
                                           ? FontWeight.bold
@@ -602,14 +618,29 @@ class _KitchenScreenState extends State<KitchenScreen> {
                   child: const Text('Cancel'),
                 ),
                 ElevatedButton(
-                  onPressed: () {
+                  onPressed: selectedChef == null ? null : () async {
                     Navigator.pop(context);
-                    _updateKOTStatus(
-                      kotId,
-                      orderId,
-                      'Cooking',
-                      chefName: selectedChef.isEmpty ? 'Kitchen' : selectedChef,
-                    );
+                    try {
+                      if (await ApiMode.useBackendApi()) {
+                        await const BackendApiClient().postJson(
+                          '/api/v1/kitchen-tickets/$kotId/assign-chef',
+                          {'chefId': selectedChef!['id']},
+                        );
+                      }
+                      await _updateKOTStatus(
+                        kotId,
+                        orderId,
+                        'Cooking',
+                        chefName: selectedChef!['name']?.toString() ?? 'Kitchen',
+                      );
+                    } catch (error) {
+                      if (mounted) {
+                        AppFeedback.showSnackBar(
+                          context,
+                          SnackBar(content: Text('Could not assign chef: $error')),
+                        );
+                      }
+                    }
                   },
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppColors.primary,
@@ -716,7 +747,7 @@ class _KitchenScreenState extends State<KitchenScreen> {
     if (status == 'Delayed') return Colors.red.shade600;
 
     final timeStr = kot['time'] as String;
-    final created = DateTime.tryParse(timeStr) ?? DateTime.now();
+    final created = DateTime.tryParse(timeStr)?.toLocal() ?? DateTime.now();
     final elapsed = DateTime.now().difference(created).inMinutes;
     final est = kot['estimated_time'] as int;
 
@@ -731,7 +762,7 @@ class _KitchenScreenState extends State<KitchenScreen> {
     if (status == 'Served') return 'Served';
 
     final timeStr = kot['time'] as String;
-    final created = DateTime.tryParse(timeStr) ?? DateTime.now();
+    final created = DateTime.tryParse(timeStr)?.toLocal() ?? DateTime.now();
     final elapsed = DateTime.now().difference(created).inMinutes;
     final est = kot['estimated_time'] as int;
 
@@ -753,7 +784,7 @@ class _KitchenScreenState extends State<KitchenScreen> {
     final delayedCount = _kots.where((k) {
       if (k['status'] == 'Delayed') return true;
       if (k['status'] == 'Served' || k['status'] == 'Ready') return false;
-      final created = DateTime.tryParse(k['time'] as String) ?? DateTime.now();
+      final created = DateTime.tryParse(k['time'] as String)?.toLocal() ?? DateTime.now();
       final elapsed = DateTime.now().difference(created).inMinutes;
       final est = k['estimated_time'] as int;
       return elapsed >= est;
@@ -1171,7 +1202,7 @@ class _KitchenScreenState extends State<KitchenScreen> {
     final String notes = kot['notes'] as String;
     final String status = kot['status'];
     final String timeStr = kot['time'] as String;
-    final createdTime = DateTime.tryParse(timeStr) ?? DateTime.now();
+    final createdTime = DateTime.tryParse(timeStr)?.toLocal() ?? DateTime.now();
     final items = kot['items'] as List<Map<String, dynamic>>;
     final priority = kot['priority'] as String;
     final chefName = kot['chef_name'] as String?;

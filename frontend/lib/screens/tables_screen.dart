@@ -100,13 +100,13 @@ class _TablesScreenState extends State<TablesScreen> {
   @override
   void initState() {
     super.initState();
-    DashboardActivity.register('/dashboard/tables', _loadTables);
+    DashboardActivity.register('/dashboard/tables', _refreshTables);
     _loadTables();
     _loadWaiters();
 
     _syncSubscription = SyncService.instance.syncEvents.listen((_) {
       if (mounted && DashboardActivity.isActive('/dashboard/tables')) {
-        _loadTables();
+        _refreshTables();
       }
     });
   }
@@ -119,6 +119,10 @@ class _TablesScreenState extends State<TablesScreen> {
   }
 
   final UserRepository _userRepository = UserRepository();
+
+  Future<void> _refreshTables() async {
+    await Future.wait([_loadTables(showLoader: false), _loadWaiters()]);
+  }
 
   Future<void> _loadWaiters() async {
     try {

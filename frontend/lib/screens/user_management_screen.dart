@@ -463,7 +463,7 @@ class _UserManagementScreenState extends State<UserManagementScreen>
                   controller: contactController,
                   decoration: const InputDecoration(
                     labelText: 'Contact Details',
-                    hintText: 'e.g. +91 98765 43210',
+                    hintText: 'Enter a 10 digit phone number',
                     border: OutlineInputBorder(),
                     prefixIcon: Icon(Icons.phone_outlined),
                   ),
@@ -504,6 +504,18 @@ class _UserManagementScreenState extends State<UserManagementScreen>
                 final shift = shiftController.text.trim();
 
                 if (name.isEmpty || username.isEmpty || password.isEmpty) {
+                  return;
+                }
+                final phoneDigits = contact.replaceAll(RegExp(r'\D'), '');
+                if (contact.isNotEmpty && phoneDigits.length != 10) {
+                  if (dialogContext.mounted) {
+                    AppFeedback.showSnackBar(
+                      dialogContext,
+                      const SnackBar(
+                        content: Text('Enter a valid 10 digit contact number.'),
+                      ),
+                    );
+                  }
                   return;
                 }
                 try {

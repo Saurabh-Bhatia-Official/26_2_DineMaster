@@ -71,8 +71,11 @@ class _StaffAttendanceScreenState extends State<StaffAttendanceScreen> {
   }
 
   Future<void> _loadAttendance() async {
-    final to = DateTime.now().toUtc().add(const Duration(minutes: 1));
-    final from = to.subtract(const Duration(days: 7));
+    final now = DateTime.now();
+    final from = DateTime(now.year, now.month, now.day)
+        .subtract(const Duration(days: 6))
+        .toUtc();
+    final to = now.toUtc().add(const Duration(minutes: 1));
     final rows = await _api.getJson('/api/v1/branches/$_branchId/attendance?from=${Uri.encodeQueryComponent(from.toIso8601String())}&to=${Uri.encodeQueryComponent(to.toIso8601String())}');
     _attendance = rows is List ? rows.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList() : [];
   }

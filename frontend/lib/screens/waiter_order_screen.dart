@@ -152,7 +152,7 @@ class _WaiterOrderScreenState extends State<WaiterOrderScreen>
       _backendMode = await ApiMode.useBackendApi();
       if (_backendMode) {
         await _loadBackendDashboard();
-        if (_isTakingOrder) await _loadOrderEntryData();
+        if (_isTakingOrder) await _loadOrderEntryData(refresh: true);
         return;
       }
 
@@ -298,7 +298,7 @@ class _WaiterOrderScreenState extends State<WaiterOrderScreen>
       );
       _waiterOrdersList = List<Map<String, dynamic>>.from(ordersResult);
 
-      if (_isTakingOrder) await _loadOrderEntryData(db: db);
+      if (_isTakingOrder) await _loadOrderEntryData(db: db, refresh: true);
 
       // --- CART MANAGEMENT ---
     } catch (e, stackTrace) {
@@ -467,8 +467,8 @@ class _WaiterOrderScreenState extends State<WaiterOrderScreen>
     });
   }
 
-  Future<void> _loadOrderEntryData({Database? db}) async {
-    if (_hasLoadedOrderEntryData) return;
+  Future<void> _loadOrderEntryData({Database? db, bool refresh = false}) async {
+    if (_hasLoadedOrderEntryData && !refresh) return;
     final inFlight = _orderEntryLoad;
     if (inFlight != null) {
       await inFlight;

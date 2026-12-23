@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
@@ -38,24 +40,42 @@ final themeNotifier = ValueNotifier<ThemeMode>(ThemeMode.light);
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await dotenv.load(fileName: '.env');
+  try {
+    await dotenv.load(fileName: '.env');
+  } catch (error) {
+    debugPrint('Could not load optional app environment: $error');
+  }
 
   // Use clean paths (for example, /dashboard) instead of hash URLs on web.
   if (kIsWeb) {
     usePathUrlStrategy();
   }
 
-  // Start the local server only on non-web platforms.
-  // Browsers do not support Dart's InternetAddress.anyIPv4 server.
-  if (!kIsWeb) {
-    await ServerService.instance.startServer();
-    await SyncEngine.instance.start();
-    await SyncService.instance.initConnection();
-  }
-
   // Always enforce clean light theme.
   themeNotifier.value = ThemeMode.light;
   runApp(const MyApp());
+
+  // Start optional local services after the first frame so a delayed or
+  // unavailable service can never leave the desktop window black at launch.
+  if (!kIsWeb) unawaited(_startLocalServices());
+}
+
+Future<void> _startLocalServices() async {
+  try {
+    await ServerService.instance.startServer();
+  } catch (error) {
+    debugPrint('Could not start the optional local service: $error');
+  }
+  try {
+    await SyncEngine.instance.start();
+  } catch (error) {
+    debugPrint('Could not start background synchronization: $error');
+  }
+  try {
+    await SyncService.instance.initConnection();
+  } catch (error) {
+    debugPrint('Could not initialize local notifications: $error');
+  }
 }
 
 GoRouter _buildRouter([String? initialLocation]) {

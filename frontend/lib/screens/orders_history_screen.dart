@@ -243,7 +243,7 @@ class _OrdersHistoryScreenState extends State<OrdersHistoryScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Date: ${DateFormat('yyyy-MM-dd hh:mm a').format(DateTime.parse(order['order_time']))}',
+                  'Date: ${DateFormat('yyyy-MM-dd hh:mm a').format(DateTime.parse(order['order_time']).toLocal())}',
                 ),
                 Text('Type: ${order['type']}'),
                 if (order['table_number'] != null)
@@ -267,7 +267,7 @@ class _OrdersHistoryScreenState extends State<OrdersHistoryScreen> {
                 if (order['delivery_timestamp'] != null) ...[
                   const SizedBox(height: 4),
                   Text(
-                    'Delivered At: ${DateFormat('yyyy-MM-dd hh:mm a').format(DateTime.parse(order['delivery_timestamp']))}',
+                    'Delivered At: ${DateFormat('yyyy-MM-dd hh:mm a').format(DateTime.parse(order['delivery_timestamp']).toLocal())}',
                   ),
                 ],
                 const Divider(height: 24),
@@ -696,7 +696,8 @@ class _OrdersHistoryScreenState extends State<OrdersHistoryScreen> {
                                                       as String? ??
                                                   '';
                                               final time =
-                                                  DateTime.tryParse(timeStr) ??
+                                                  DateTime.tryParse(timeStr)
+                                                      ?.toLocal() ??
                                                   DateTime.now();
 
                                               return Padding(
@@ -997,12 +998,25 @@ class _OrdersHistoryScreenState extends State<OrdersHistoryScreen> {
         order.paymentStatus == _selectedPaymentStatus;
     final matchesStatus =
         _selectedOrderStatus == 'All' || order.status == _selectedOrderStatus;
-    final date = DateTime.tryParse(order.orderTime);
+    final date = DateTime.tryParse(order.orderTime)?.toLocal();
+    final rangeStart = _selectedDateRange == null
+        ? null
+        : DateTime(
+            _selectedDateRange!.start.year,
+            _selectedDateRange!.start.month,
+            _selectedDateRange!.start.day,
+          );
+    final rangeEndExclusive = _selectedDateRange == null
+        ? null
+        : DateTime(
+            _selectedDateRange!.end.year,
+            _selectedDateRange!.end.month,
+            _selectedDateRange!.end.day + 1,
+          );
     final matchesDate =
         _selectedDateRange == null ||
         date == null ||
-        (!date.isBefore(_selectedDateRange!.start) &&
-            !date.isAfter(_selectedDateRange!.end));
+        (!date.isBefore(rangeStart!) && date.isBefore(rangeEndExclusive!));
     return matchesSearch &&
         matchesType &&
         matchesPayment &&
@@ -1430,7 +1444,7 @@ class _OrdersHistoryScreenState extends State<OrdersHistoryScreen> {
                     itemCount: _orders.length,
                     itemBuilder: (context, index) {
                       final order = _orders[index];
-                      final date = DateTime.parse(order['order_time']);
+                      final date = DateTime.parse(order['order_time']).toLocal();
                       final isCompleted =
                           order['status'] == 'Served' ||
                           order['status'] == 'Completed' ||

@@ -149,7 +149,7 @@ class _LiveTrackingScreenState extends State<LiveTrackingScreen> with SingleTick
       // Peak Hours
       final hourCounts = <int, int>{};
       for (final order in orders) {
-        final time = DateTime.tryParse('${order['orderTime'] ?? ''}');
+        final time = DateTime.tryParse('${order['orderTime'] ?? ''}')?.toLocal();
         if (time != null) hourCounts.update(time.hour, (n) => n + 1, ifAbsent: () => 1);
       }
       final sortedHours = hourCounts.entries.toList()
@@ -422,7 +422,7 @@ class _LiveTrackingScreenState extends State<LiveTrackingScreen> with SingleTick
                                   ),
                                   const SizedBox(height: 4),
                                   Text(
-                                    'Time: ${DateFormat('hh:mm a').format(DateTime.tryParse(order['order_time']) ?? DateTime.now())} | Total: ₹${order['total_amount']}',
+                                    'Time: ${DateFormat('hh:mm a').format(DateTime.tryParse(order['order_time'])?.toLocal() ?? DateTime.now())} | Total: ₹${order['total_amount']}',
                                     style: const TextStyle(color: Colors.grey, fontSize: 12),
                                   ),
                                 ],
@@ -608,7 +608,7 @@ class _LiveTrackingScreenState extends State<LiveTrackingScreen> with SingleTick
                 separatorBuilder: (context, index) => const Divider(height: 12),
                 itemBuilder: (context, index) {
                   final log = _auditLogs[index];
-                  final parsedTime = DateTime.tryParse(log['changed_at'] as String) ?? DateTime.now();
+                  final parsedTime = DateTime.tryParse(log['changed_at'] as String)?.toLocal() ?? DateTime.now();
 
                   return Row(
                     crossAxisAlignment: CrossAxisAlignment.start,

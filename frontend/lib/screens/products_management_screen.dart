@@ -1127,9 +1127,37 @@ class _ProductsManagementScreenState extends State<ProductsManagementScreen> {
       builder: (context) => StatefulBuilder(
         builder: (context, setIngState) {
           void loadIngs() async {
-            final db = await DatabaseHelper.instance.database;
-            final res = await db.query('inventory', orderBy: 'item_name ASC');
-            setIngState(() => ingredients = res);
+            try {
+              if (await ApiMode.useBackendApi()) {
+                final branchId = DatabaseHelper.currentRestaurantId ?? 1;
+                final response = await const BackendApiClient().getJson(
+                  '/api/v1/inventory?restaurantId=$branchId',
+                );
+                if (response is! List) {
+                  throw const FormatException('Unexpected inventory response');
+                }
+                final rows = response.whereType<Map>().map((item) {
+                  final row = Map<String, dynamic>.from(item);
+                  return {
+                    ...row,
+                    'item_name': row['itemName'] ?? row['item_name'] ?? '',
+                    'unit': row['unit'] ?? '',
+                  };
+                }).toList();
+                if (context.mounted) setIngState(() => ingredients = rows);
+              } else {
+                final db = await DatabaseHelper.instance.database;
+                final res = await db.query(
+                  'inventory',
+                  where: 'restaurant_id = ?',
+                  whereArgs: [DatabaseHelper.currentRestaurantId],
+                  orderBy: 'item_name ASC',
+                );
+                if (context.mounted) setIngState(() => ingredients = res);
+              }
+            } catch (error) {
+              debugPrint('Could not load stock ingredients: $error');
+            }
           }
 
           if (ingredients.isEmpty) loadIngs();
@@ -1163,13 +1191,29 @@ class _ProductsManagementScreenState extends State<ProductsManagementScreen> {
                         onPressed: () async {
                           final name = nameController.text.trim();
                           if (name.isNotEmpty) {
-                            final db = await DatabaseHelper.instance.database;
-                            await db.insert('inventory', {
-                              'item_name': name,
-                              'unit': unitController.text.trim(),
-                              'stock_quantity': 0.0,
-                              'restaurant_id': DatabaseHelper.currentRestaurantId,
-                            });
+                            final unit = unitController.text.trim();
+                            if (await ApiMode.useBackendApi()) {
+                              await const BackendApiClient().postJson(
+                                '/api/v1/inventory',
+                                {
+                                  'itemName': name,
+                                  'unit': unit.isEmpty ? 'unit' : unit,
+                                  'currentStock': 0,
+                                  'lowStockThreshold': 0,
+                                  'restaurantId':
+                                      DatabaseHelper.currentRestaurantId ?? 1,
+                                },
+                              );
+                            } else {
+                              final db = await DatabaseHelper.instance.database;
+                              await db.insert('inventory', {
+                                'item_name': name,
+                                'unit': unit,
+                                'stock_quantity': 0.0,
+                                'restaurant_id':
+                                    DatabaseHelper.currentRestaurantId,
+                              });
+                            }
                             nameController.clear();
                             unitController.clear();
                             loadIngs();
@@ -1190,8 +1234,18 @@ class _ProductsManagementScreenState extends State<ProductsManagementScreen> {
                           trailing: IconButton(
                             icon: const Icon(Icons.delete_outline, color: Colors.red),
                             onPressed: () async {
-                              final db = await DatabaseHelper.instance.database;
-                              await db.delete('inventory', where: 'id = ?', whereArgs: [ing['id']]);
+                              if (await ApiMode.useBackendApi()) {
+                                await const BackendApiClient().delete(
+                                  '/api/v1/inventory/${ing['id']}',
+                                );
+                              } else {
+                                final db = await DatabaseHelper.instance.database;
+                                await db.delete(
+                                  'inventory',
+                                  where: 'id = ?',
+                                  whereArgs: [ing['id']],
+                                );
+                              }
                               loadIngs();
                             },
                           ),
